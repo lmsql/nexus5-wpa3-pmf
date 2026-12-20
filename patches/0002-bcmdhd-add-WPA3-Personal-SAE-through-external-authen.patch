@@ -1,0 +1,1077 @@
+From 81cb5b21d113d1b7d8d32440e4166db487665e30 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sat, 19 Dec 2026 02:03:07 +0200
+Subject: [PATCH 02/05] bcmdhd: add WPA3-Personal (SAE) through external
+ authentication
+
+User space runs SAE. A small RAM patch for firmware 6.37.39.113 sends and receives the authentication frames. Also fix an unlock without lock in dhdsdio_doiovar().
+---
+ drivers/net/wireless/bcmdhd/dhd_sdio.c    |   3 +-
+ drivers/net/wireless/bcmdhd/wl_cfg80211.c | 549 +++++++++++++++++++++-
+ drivers/net/wireless/bcmdhd/wl_sae_fw.h   |  38 ++
+ include/linux/nl80211.h                   |  28 ++
+ include/net/cfg80211.h                    |  39 ++
+ net/wireless/nl80211.c                    | 107 ++++-
+ 6 files changed, 756 insertions(+), 8 deletions(-)
+ create mode 100644 drivers/net/wireless/bcmdhd/wl_sae_fw.h
+
+diff --git a/drivers/net/wireless/bcmdhd/dhd_sdio.c b/drivers/net/wireless/bcmdhd/dhd_sdio.c
+index 36bf613d..5e79ded7 100644
+--- a/drivers/net/wireless/bcmdhd/dhd_sdio.c
++++ b/drivers/net/wireless/bcmdhd/dhd_sdio.c
+@@ -3320,8 +3320,9 @@ dhdsdio_doiovar(dhd_bus_t *bus, const bcm_iovar_t *vi, uint32 actionid, const ch
+ 	DHD_TRACE(("%s: Enter, action %d name %s params %p plen %d arg %p len %d val_size %d\n",
+ 	           __FUNCTION__, actionid, name, params, plen, arg, len, val_size));
+ 
++	/* the exit path releases sdlock, which is not held yet */
+ 	if ((bcmerror = bcm_iovar_lencheck(vi, arg, len, IOV_ISSET(actionid))) != 0)
+-		goto exit;
++		return bcmerror;
+ 
+ 	if (plen >= (int)sizeof(int_val))
+ 		bcopy(params, &int_val, sizeof(int_val));
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+index 8478948e..7feb690a 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+@@ -72,6 +72,8 @@
+ 
+ #if (LINUX_VERSION_CODE > KERNEL_VERSION(3, 13, 0)) || defined(WL_VENDOR_EXT_SUPPORT)
+ #include <wl_cfgvendor.h>
++#include <dhd_bus.h>
++#include "wl_sae_fw.h"
+ #endif /* (LINUX_VERSION_CODE > KERNEL_VERSION(3, 13, 0)) || defined(WL_VENDOR_EXT_SUPPORT) */
+ #ifdef WL11U
+ #if !defined(WL_ENABLE_P2P_IF) && !defined(WL_CFG80211_P2P_DEV_IF)
+@@ -508,6 +510,8 @@ wl_cfg80211_add_iw_ie(struct bcm_cfg80211 *cfg, struct net_device *ndev, s32 bss
+ #endif /* WL11U */
+ 
+ static s32 wl_setup_wiphy(struct wireless_dev *wdev, struct device *dev, void *data);
++static void wl_sae_stop(void);
++static bool wl_sae_active(void);
+ static void wl_free_wdev(struct bcm_cfg80211 *cfg);
+ #ifdef CONFIG_CFG80211_INTERNAL_REGDB
+ static void
+@@ -1064,7 +1068,8 @@ wl_cfg80211_default_mgmt_stypes[NUM_NL80211_IFTYPES] = {
+ 	[NL80211_IFTYPE_STATION] = {
+ 		.tx = 0xffff,
+ 		.rx = BIT(IEEE80211_STYPE_ACTION >> 4) |
+-		BIT(IEEE80211_STYPE_PROBE_REQ >> 4)
++		BIT(IEEE80211_STYPE_PROBE_REQ >> 4) |
++		BIT(IEEE80211_STYPE_AUTH >> 4)	/* SAE */
+ 	},
+ 	[NL80211_IFTYPE_AP] = {
+ 		.tx = 0xffff,
+@@ -2436,6 +2441,10 @@ __wl_cfg80211_scan(struct wiphy *wiphy, struct net_device *ndev,
+ 
+ 	ndev = ndev_to_wlc_ndev(ndev, cfg);
+ 
++	if (wl_sae_active()) {
++		WL_ERR(("SAE in progress. Try it again.\n"));
++		return -EAGAIN;
++	}
+ 	if (WL_DRV_STATUS_SENDING_AF_FRM_EXT(cfg)) {
+ 		WL_ERR(("Sending Action Frames. Try it again.\n"));
+ 		return -EAGAIN;
+@@ -3684,6 +3693,7 @@ wl_set_key_mgmt(struct net_device *dev, struct cfg80211_connect_params *sme)
+ 				val = WL_WPA2_AUTH_PSK_SHA256;
+ 				break;
+ #endif
++			case WLAN_AKM_SUITE_SAE:	/* the RSN IE has the real AKM */
+ 			case WLAN_AKM_SUITE_PSK:
+ 				val = WPA2_AUTH_PSK;
+ 				break;
+@@ -3814,7 +3824,7 @@ static bool wl_get_chan_isvht80(struct net_device *net, dhd_pub_t *dhd)
+ #endif /* CUSTOM_SET_CPUCORE || CONFIG_TCPACK_FASTTX */
+ 
+ static s32
+-wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
++wl_cfg80211_do_connect(struct wiphy *wiphy, struct net_device *dev,
+ 	struct cfg80211_connect_params *sme)
+ {
+ 	struct bcm_cfg80211 *cfg = wiphy_priv(wiphy);
+@@ -4172,6 +4182,530 @@ exit:
+ 	return err;
+ }
+ 
++/*
++ * SAE (WPA3-Personal) through external authentication
++ *
++ * The firmware knows nothing about SAE, so user space runs the exchange. A
++ * small patch in the dongle RAM turns one armed action frame into an
++ * authentication frame and keeps received authentication frames in a ring that
++ * is polled from here. Once a PMKID is known, the firmware associates as if
++ * the PMK had been cached: open authentication plus the PMKID in the RSN IE.
++ */
++#define WL_SAE_POLL_MS		10
++#define WL_SAE_TIMEOUT_MS	4000
++#define WL_SAE_RETRY_MS		300
++#define WL_SAE_MAX_TX		4
++#define WL_SAE_DWELL_MS		120
++#define WL_SAE_IE_MAX		512
++#define WL_SAE_PLCP_LEN		6
++#define WL_SAE_RING_HDR		2
++
++struct wl_sae {
++	struct mutex lock;
++	struct delayed_work work;
++	struct bcm_cfg80211 *cfg;
++	struct net_device *dev;
++	bool active;
++	bool requested;		/* user space was asked to authenticate */
++	bool auth_ok;
++	bool have_pmkid;
++	bool roam_changed;
++	s32 saved_roam_off;
++	u32 rx_seen;
++	u32 tx_tries;
++	unsigned long tx_time;
++	unsigned long deadline;
++	struct ieee80211_channel *chan;
++	struct cfg80211_connect_params sme;
++	u8 ssid[IEEE80211_MAX_SSID_LEN];
++	u8 bssid[ETH_ALEN];
++	u8 pmkid[WPA2_PMKID_LEN];
++	u8 ie[WL_SAE_IE_MAX];
++	wl_af_params_t af;
++	u32 mem[2 + WL_SAE_SLOT_SIZE / 4];
++};
++
++static struct wl_sae *wl_sae;
++
++/* Read dongle memory into sae->mem */
++static s32 wl_sae_read(struct wl_sae *sae, u32 addr, u32 len)
++{
++	u32 params[2] = { addr, len };
++
++	if (len > sizeof(sae->mem))
++		return BCME_BADARG;
++	return dhd_bus_iovar_op((dhd_pub_t *)sae->cfg->pub, "membytes",
++		params, sizeof(params), sae->mem, sizeof(sae->mem), FALSE);
++}
++
++static s32 wl_sae_write(struct wl_sae *sae, u32 addr, const void *buf, u32 len)
++{
++	if (len > sizeof(sae->mem) - 2 * sizeof(u32))
++		return BCME_BADARG;
++	sae->mem[0] = addr;
++	sae->mem[1] = len;
++	memcpy(&sae->mem[2], buf, len);
++	return dhd_bus_iovar_op((dhd_pub_t *)sae->cfg->pub, "membytes",
++		NULL, 0, sae->mem, 2 * sizeof(u32) + len, TRUE);
++}
++
++static s32 wl_sae_write32(struct wl_sae *sae, u32 addr, u32 val)
++{
++	return wl_sae_write(sae, addr, &val, sizeof(val));
++}
++
++/* Patch the running firmware, but only the exact build the patch was made for */
++static s32 wl_sae_patch_fw(struct wl_sae *sae)
++{
++	u32 tx, rx;
++	s32 err;
++
++	err = wl_sae_read(sae, WL_SAE_TX_SITE, sizeof(u32));
++	tx = sae->mem[0];
++	if (!err)
++		err = wl_sae_read(sae, WL_SAE_RX_SITE, sizeof(u32));
++	rx = sae->mem[0];
++	if (err)
++		return err;
++	if (tx == WL_SAE_TX_HOOK && rx == WL_SAE_RX_HOOK)
++		return BCME_OK;
++	if (tx != WL_SAE_TX_ORIG || rx != WL_SAE_RX_ORIG) {
++		WL_ERR(("SAE: unknown firmware (%08x %08x), not supported\n", tx, rx));
++		return -EOPNOTSUPP;
++	}
++	if ((err = wl_sae_write(sae, WL_SAE_CODE_ADDR, wl_sae_code, sizeof(wl_sae_code))))
++		return err;
++	if ((err = wl_sae_read(sae, WL_SAE_CODE_ADDR, sizeof(wl_sae_code))))
++		return err;
++	if (memcmp(sae->mem, wl_sae_code, sizeof(wl_sae_code))) {
++		WL_ERR(("SAE: firmware patch did not verify\n"));
++		return -EIO;
++	}
++	if ((err = wl_sae_write32(sae, WL_SAE_FLAG_ADDR, 0)) ||
++		(err = wl_sae_write32(sae, WL_SAE_RXCNT_ADDR, 0)) ||
++		(err = wl_sae_write32(sae, WL_SAE_TX_SITE, WL_SAE_TX_HOOK)) ||
++		(err = wl_sae_write32(sae, WL_SAE_RX_SITE, WL_SAE_RX_HOOK)))
++		return err;
++	WL_ERR(("SAE: firmware patched\n"));
++	return BCME_OK;
++}
++
++static s32 wl_sae_set_rx(struct wl_sae *sae, s32 on)
++{
++	s32 bssidx;
++
++	if (wl_cfgp2p_find_idx(sae->cfg, sae->dev, &bssidx) != BCME_OK)
++		return BCME_ERROR;
++	return wldev_iovar_setint_bsscfg(sae->dev, "sendup_mgmt", on, bssidx);
++}
++
++/* Called with sae->lock held */
++static void wl_sae_finish_locked(struct wl_sae *sae)
++{
++	if (!sae->active)
++		return;
++	sae->active = false;
++	sae->tx_tries = 0;
++	sae->dev->ieee80211_ptr->ext_auth_chan = NULL;
++	wl_sae_set_rx(sae, 0);
++	wl_sae_write32(sae, WL_SAE_FLAG_ADDR, 0);
++}
++
++static void wl_sae_stop(void)
++{
++	struct wl_sae *sae = wl_sae;
++
++	if (!sae)
++		return;
++	mutex_lock(&sae->lock);
++	wl_sae_finish_locked(sae);
++	mutex_unlock(&sae->lock);
++	cancel_delayed_work_sync(&sae->work);
++}
++
++static bool wl_sae_active(void)
++{
++	return wl_sae && wl_sae->active;
++}
++
++/* Called with sae->lock held */
++static s32 wl_sae_send_locked(struct wl_sae *sae)
++{
++	struct bcm_cfg80211 *cfg = sae->cfg;
++	s32 bssidx, err;
++
++	if (wl_cfgp2p_find_idx(cfg, sae->dev, &bssidx) != BCME_OK)
++		return BCME_ERROR;
++	/* a frame is not sent while the dwell time of an older one goes on */
++	wl_cfg80211_scan_abort(cfg);
++	if ((err = wl_sae_write32(sae, WL_SAE_FLAG_ADDR, 1)))
++		return err;
++	err = wldev_iovar_setbuf_bsscfg(sae->dev, "actframe", &sae->af, sizeof(sae->af),
++		cfg->ioctl_buf, WLC_IOCTL_MAXLEN, bssidx, &cfg->ioctl_buf_sync);
++	sae->tx_tries++;
++	sae->tx_time = jiffies;
++	WL_ERR(("SAE: sent auth frame, len %d, try %d, err %d\n",
++		sae->af.action_frame.len, sae->tx_tries, err));
++	return err;
++}
++
++static s32 wl_sae_tx(struct net_device *dev, const u8 *buf, size_t len)
++{
++	const struct ieee80211_mgmt *mgmt = (const struct ieee80211_mgmt *)buf;
++	struct wl_sae *sae = wl_sae;
++	s32 err = -ENOTCONN;
++
++	if (!sae || len < DOT11_MGMT_HDR_LEN + 6 ||
++		len - DOT11_MGMT_HDR_LEN > sizeof(sae->af.action_frame.data) ||
++		le16_to_cpu(mgmt->u.auth.auth_alg) != WLAN_AUTH_SAE)
++		return -EINVAL;
++	mutex_lock(&sae->lock);
++	if (sae->active && sae->dev == dev && !memcmp(mgmt->da, sae->bssid, ETH_ALEN)) {
++		memset(&sae->af, 0, sizeof(sae->af));
++		sae->af.channel = ieee80211_frequency_to_channel(sae->chan->center_freq);
++		sae->af.dwell_time = WL_SAE_DWELL_MS;
++		memcpy(&sae->af.BSSID, mgmt->bssid, ETH_ALEN);
++		memcpy(&sae->af.action_frame.da, mgmt->da, ETH_ALEN);
++		sae->af.action_frame.len = len - DOT11_MGMT_HDR_LEN;
++		memcpy(sae->af.action_frame.data, buf + DOT11_MGMT_HDR_LEN,
++			len - DOT11_MGMT_HDR_LEN);
++		sae->tx_tries = 0;
++		err = wl_sae_send_locked(sae);
++	}
++	mutex_unlock(&sae->lock);
++	return err ? -EIO : 0;
++}
++
++static void wl_sae_work(struct work_struct *work)
++{
++	struct wl_sae *sae = container_of(to_delayed_work(work), struct wl_sae, work);
++	struct cfg80211_external_auth_params ext;
++	struct net_device *dev = sae->dev;
++	u8 bssid[ETH_ALEN], *frame = NULL;
++	bool request = false, failed = false;
++	u32 count = 0, len = 0, freq = 0;
++
++	mutex_lock(&sae->lock);
++	if (!sae->active)
++		goto out;
++	memcpy(bssid, sae->bssid, ETH_ALEN);
++	if (time_after(jiffies, sae->deadline)) {
++		WL_ERR(("SAE: timeout\n"));
++		failed = true;
++		wl_sae_finish_locked(sae);
++		goto out;
++	}
++	if (!sae->requested) {
++		sae->requested = true;
++		request = true;
++	} else if (!wl_sae_read(sae, WL_SAE_RXCNT_ADDR, sizeof(u32)) &&
++		(count = sae->mem[0]) <= WL_SAE_SLOTS && sae->rx_seen < count) {
++		if (!wl_sae_read(sae, WL_SAE_RING_ADDR + sae->rx_seen * WL_SAE_SLOT_SIZE,
++			WL_SAE_SLOT_SIZE)) {
++			const struct ieee80211_mgmt *mgmt = (const struct ieee80211_mgmt *)
++				((u8 *)sae->mem + WL_SAE_RING_HDR + WL_SAE_PLCP_LEN);
++
++			sae->rx_seen++;
++			len = *(u16 *)sae->mem;
++			/* PLCP header in front, FCS at the end */
++			if (len > WL_SAE_SLOT_SIZE - WL_SAE_RING_HDR ||
++				len < WL_SAE_PLCP_LEN + DOT11_MGMT_HDR_LEN + 6 + DOT11_FCS_LEN) {
++				WL_ERR(("SAE: dropped auth frame, len %d\n", len));
++			} else if (!memcmp(mgmt->sa, sae->bssid, ETH_ALEN) &&
++				!memcmp(mgmt->da, dev->dev_addr, ETH_ALEN)) {
++				len -= WL_SAE_PLCP_LEN + DOT11_FCS_LEN;
++				WL_ERR(("SAE: got auth frame, alg %d seq %d status %d len %d\n",
++					le16_to_cpu(mgmt->u.auth.auth_alg),
++					le16_to_cpu(mgmt->u.auth.auth_transaction),
++					le16_to_cpu(mgmt->u.auth.status_code), len));
++				frame = kmemdup(mgmt, len, GFP_KERNEL);
++				freq = sae->chan->center_freq;
++				sae->tx_tries = 0;
++			}
++		}
++	} else if (sae->tx_tries && sae->tx_tries < WL_SAE_MAX_TX &&
++		time_after(jiffies, sae->tx_time + msecs_to_jiffies(WL_SAE_RETRY_MS))) {
++		wl_sae_send_locked(sae);
++	}
++	schedule_delayed_work(&sae->work, msecs_to_jiffies(WL_SAE_POLL_MS));
++out:
++	if (request) {
++		memset(&ext, 0, sizeof(ext));
++		ext.action = NL80211_EXTERNAL_AUTH_START;
++		memcpy(ext.bssid, sae->bssid, ETH_ALEN);
++		ext.ssid.ssid_len = sae->sme.ssid_len;
++		memcpy(ext.ssid.ssid, sae->ssid, sae->sme.ssid_len);
++		ext.key_mgmt_suite = WLAN_AKM_SUITE_SAE;
++	}
++	mutex_unlock(&sae->lock);
++
++	if (request)
++		WL_ERR(("SAE: external auth request, err %d\n",
++			cfg80211_external_auth_request(dev, &ext, GFP_KERNEL)));
++	if (frame) {
++		if (!cfg80211_rx_mgmt(dev, freq, 0, frame, len, GFP_KERNEL))
++			WL_ERR(("SAE: nobody listens for auth frames\n"));
++		kfree(frame);
++	}
++	if (failed)
++		cfg80211_connect_result(dev, bssid, NULL, 0, NULL, 0,
++			WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_KERNEL);
++}
++
++/* Offset of the PMKID count in the RSN IE (including the 2 byte header) */
++static int wl_sae_pmkid_offset(const u8 *rsn)
++{
++	int end = rsn[1] + 2, off = 2 + 2 + 4, i;
++
++	for (i = 0; i < 2; i++) {		/* pairwise ciphers, then AKMs */
++		if (off + 2 > end)
++			return -1;
++		off += 2 + 4 * (rsn[off] | rsn[off + 1] << 8);
++	}
++	off += 2;				/* capabilities */
++	return off <= end ? off : -1;
++}
++
++static bool wl_sae_has_pmkid(const struct cfg80211_connect_params *sme)
++{
++	const u8 *rsn = (const u8 *)bcm_parse_tlvs((u8 *)sme->ie, sme->ie_len,
++		DOT11_MNG_RSN_ID);
++	int off = rsn ? wl_sae_pmkid_offset(rsn) : -1;
++
++	return off > 0 && off + 2 + WPA2_PMKID_LEN <= rsn[1] + 2 &&
++		(rsn[off] | rsn[off + 1]);
++}
++
++static s32 wl_sae_add_pmkid(struct wl_sae *sae)
++{
++	u8 *rsn = (u8 *)bcm_parse_tlvs(sae->ie, sae->sme.ie_len, DOT11_MNG_RSN_ID);
++	int off = rsn ? wl_sae_pmkid_offset(rsn) : -1;
++	int add = WPA2_PMKID_LEN, tail;
++
++	if (off < 0)
++		return -EINVAL;
++	if (off + 2 > rsn[1] + 2)
++		add += 2;			/* no PMKID count yet */
++	else if (rsn[off] | rsn[off + 1])
++		return -EINVAL;
++	if (sae->sme.ie_len + add > sizeof(sae->ie) || rsn[1] + add > 255)
++		return -EINVAL;
++	tail = off + (add == WPA2_PMKID_LEN ? 2 : 0);
++	memmove(rsn + tail + add, rsn + tail,
++		sae->sme.ie_len - (rsn - sae->ie) - tail);
++	rsn[off] = 1;
++	rsn[off + 1] = 0;
++	memcpy(rsn + off + 2, sae->pmkid, WPA2_PMKID_LEN);
++	rsn[1] += add;
++	sae->sme.ie_len += add;
++	return 0;
++}
++
++/*
++ * The PMKID belongs to one AP, so the firmware must not roam on its own in an
++ * SAE network.
++ */
++static void wl_sae_set_roaming(struct wl_sae *sae, struct net_device *dev, bool is_sae)
++{
++	if (is_sae && !sae->roam_changed) {
++		if (wldev_iovar_getint(dev, "roam_off", &sae->saved_roam_off))
++			return;
++		sae->roam_changed = !wldev_iovar_setint(dev, "roam_off", 1);
++	} else if (!is_sae && sae->roam_changed) {
++		wldev_iovar_setint(dev, "roam_off", sae->saved_roam_off);
++		sae->roam_changed = false;
++	}
++}
++
++static s32 wl_sae_start(struct bcm_cfg80211 *cfg, struct net_device *dev,
++	const struct cfg80211_connect_params *sme)
++{
++	struct wl_sae *sae = wl_sae;
++	struct cfg80211_bss *bss;
++	s32 err;
++
++	if (sme->ie_len > sizeof(sae->ie) || sme->ssid_len > sizeof(sae->ssid))
++		return -EINVAL;
++	wl_sae_stop();
++	if (cfg->scan_request)
++		wl_notify_escan_complete(cfg, dev, true, true);
++
++	mutex_lock(&sae->lock);
++	sae->cfg = cfg;
++	sae->dev = dev;
++	sae->sme = *sme;
++	memcpy(sae->ie, sme->ie, sme->ie_len);
++	memcpy(sae->ssid, sme->ssid, sme->ssid_len);
++	sae->sme.ie = sae->ie;
++	sae->sme.ssid = sae->ssid;
++	sae->sme.key = NULL;
++	sae->sme.key_len = 0;
++	sae->chan = sme->channel ? sme->channel : sme->channel_hint;
++	if (sme->bssid || sme->bssid_hint)
++		memcpy(sae->bssid, sme->bssid ? sme->bssid : sme->bssid_hint, ETH_ALEN);
++	if (!sae->chan || (!sme->bssid && !sme->bssid_hint)) {
++		bss = cfg80211_get_bss(bcmcfg_to_wiphy(cfg), sae->chan,
++			sme->bssid ? sme->bssid : sme->bssid_hint,
++			sme->ssid, sme->ssid_len, WLAN_CAPABILITY_ESS, WLAN_CAPABILITY_ESS);
++		if (!bss) {
++			WL_ERR(("SAE: AP not in the scan results\n"));
++			err = -ENOENT;
++			goto out;
++		}
++		memcpy(sae->bssid, bss->bssid, ETH_ALEN);
++		sae->chan = bss->channel;
++		cfg80211_put_bss(bss);
++	}
++	sae->sme.bssid = sae->bssid;
++	sae->sme.channel = sae->chan;
++	sae->sme.bssid_hint = NULL;
++	sae->sme.channel_hint = NULL;
++
++	if ((err = wl_sae_patch_fw(sae)))
++		goto out;
++	if ((err = wl_sae_write32(sae, WL_SAE_FLAG_ADDR, 0)) ||
++		(err = wl_sae_write32(sae, WL_SAE_RXCNT_ADDR, 0)) ||
++		(err = wl_sae_set_rx(sae, 1)))
++		goto out;
++	sae->requested = sae->auth_ok = sae->have_pmkid = false;
++	sae->rx_seen = 0;
++	sae->tx_tries = 0;
++	sae->deadline = jiffies + msecs_to_jiffies(WL_SAE_TIMEOUT_MS);
++	dev->ieee80211_ptr->ext_auth_chan = sae->chan;
++	sae->active = true;
++	WL_ERR(("SAE: start, freq %d\n", sae->chan->center_freq));
++	/* not from here: user space still waits for the answer to its command */
++	schedule_delayed_work(&sae->work, msecs_to_jiffies(WL_SAE_POLL_MS));
++out:
++	mutex_unlock(&sae->lock);
++	if (err)
++		WL_ERR(("SAE: start failed (%d)\n", err));
++	return err ? -EIO : 0;
++}
++
++/* Join as soon as both the result and the PMKID have arrived, in any order */
++static void wl_sae_try_join(struct wiphy *wiphy, struct net_device *dev)
++{
++	struct wl_sae *sae = wl_sae;
++	bool join;
++	s32 err;
++
++	mutex_lock(&sae->lock);
++	join = sae->active && sae->dev == dev && sae->auth_ok && sae->have_pmkid;
++	if (join)
++		wl_sae_finish_locked(sae);
++	mutex_unlock(&sae->lock);
++	if (!join)
++		return;
++	cancel_delayed_work_sync(&sae->work);
++	wl_cfg80211_scan_abort(sae->cfg);
++	err = wl_sae_add_pmkid(sae);
++	if (!err)
++		err = wl_cfg80211_do_connect(wiphy, dev, &sae->sme);
++	WL_ERR(("SAE: authenticated, join err %d\n", err));
++	if (err)
++		cfg80211_connect_result(dev, sae->bssid, NULL, 0, NULL, 0,
++			WLAN_STATUS_UNSPECIFIED_FAILURE, GFP_KERNEL);
++}
++
++static void wl_sae_new_pmkid(struct wiphy *wiphy, struct net_device *dev,
++	const u8 *bssid, const u8 *pmkid)
++{
++	struct wl_sae *sae = wl_sae;
++
++	if (!sae)
++		return;
++	mutex_lock(&sae->lock);
++	if (sae->active && sae->dev == dev && !memcmp(bssid, sae->bssid, ETH_ALEN)) {
++		memcpy(sae->pmkid, pmkid, WPA2_PMKID_LEN);
++		sae->have_pmkid = true;
++	}
++	mutex_unlock(&sae->lock);
++	wl_sae_try_join(wiphy, dev);
++}
++
++static int wl_cfg80211_external_auth(struct wiphy *wiphy, struct net_device *dev,
++	struct cfg80211_external_auth_params *params)
++{
++	struct wl_sae *sae = wl_sae;
++	bool ours;
++
++	WL_ERR(("SAE: user space reports status %d\n", params->status));
++	if (!sae)
++		return -EOPNOTSUPP;
++	mutex_lock(&sae->lock);
++	ours = sae->active && sae->dev == dev && !memcmp(params->bssid, sae->bssid, ETH_ALEN);
++	if (ours && params->status == WLAN_STATUS_SUCCESS)
++		sae->auth_ok = true;
++	else if (ours)
++		wl_sae_finish_locked(sae);
++	mutex_unlock(&sae->lock);
++	if (!ours)
++		return -ENOTCONN;
++	if (params->status != WLAN_STATUS_SUCCESS) {
++		cfg80211_connect_result(dev, params->bssid, NULL, 0, NULL, 0,
++			params->status, GFP_KERNEL);
++		return 0;
++	}
++	if (params->pmkid)
++		wl_sae_new_pmkid(wiphy, dev, params->bssid, params->pmkid);
++	else
++		wl_sae_try_join(wiphy, dev);
++	return 0;
++}
++
++static s32
++wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
++	struct cfg80211_connect_params *sme)
++{
++	struct bcm_cfg80211 *cfg = wiphy_priv(wiphy);
++	struct cfg80211_connect_params sae_sme;
++	bool is_sae = sme->crypto.n_akm_suites &&
++		sme->crypto.akm_suites[0] == WLAN_AKM_SUITE_SAE;
++
++	RETURN_EIO_IF_NOT_UP(cfg);
++	if (!wl_sae)
++		return is_sae ? -EOPNOTSUPP : wl_cfg80211_do_connect(wiphy, dev, sme);
++	wl_sae_stop();
++	if (dev == bcmcfg_to_prmry_ndev(cfg))
++		wl_sae_set_roaming(wl_sae, dev, is_sae);
++	if (!is_sae)
++		return wl_cfg80211_do_connect(wiphy, dev, sme);
++	if (dev != bcmcfg_to_prmry_ndev(cfg) || !sme->ssid)
++		return -EOPNOTSUPP;
++
++	/* what the firmware gets to see is a cached PMK */
++	sae_sme = *sme;
++	sae_sme.auth_type = NL80211_AUTHTYPE_OPEN_SYSTEM;
++	sae_sme.crypto.wpa_versions = NL80211_WPA_VERSION_2;
++	if (wl_sae_has_pmkid(sme)) {
++		WL_ERR(("SAE: cached PMKID, no new authentication\n"));
++		return wl_cfg80211_do_connect(wiphy, dev, &sae_sme);
++	}
++	return wl_sae_start(cfg, dev, &sae_sme);
++}
++
++static void wl_sae_init(struct bcm_cfg80211 *cfg)
++{
++	struct wl_sae *sae = kzalloc(sizeof(*sae), GFP_KERNEL);
++
++	if (!sae)
++		return;
++	mutex_init(&sae->lock);
++	INIT_DELAYED_WORK(&sae->work, wl_sae_work);
++	sae->cfg = cfg;
++	wl_sae = sae;
++}
++
++static void wl_sae_deinit(void)
++{
++	if (!wl_sae)
++		return;
++	cancel_delayed_work_sync(&wl_sae->work);
++	kfree(wl_sae);
++	wl_sae = NULL;
++}
++
+ static s32
+ wl_cfg80211_disconnect(struct wiphy *wiphy, struct net_device *dev,
+ 	u16 reason_code)
+@@ -4186,6 +4720,7 @@ wl_cfg80211_disconnect(struct wiphy *wiphy, struct net_device *dev,
+ #endif
+ 	WL_ERR(("Reason %d\n", reason_code));
+ 	RETURN_EIO_IF_NOT_UP(cfg);
++	wl_sae_stop();
+ 	act = *(bool *) wl_read_prof(cfg, dev, WL_PROF_ACT);
+ 	curbssid = wl_read_prof(cfg, dev, WL_PROF_BSSID);
+ 
+@@ -5051,6 +5586,7 @@ wl_cfg80211_set_pmksa(struct wiphy *wiphy, struct net_device *dev,
+ 	}
+ 
+ 	err = wl_update_pmklist(dev, cfg->pmk_list, err);
++	wl_sae_new_pmkid(wiphy, dev, pmksa->bssid, pmksa->pmkid);
+ 
+ 	return err;
+ }
+@@ -5920,6 +6456,8 @@ wl_cfg80211_mgmt_tx(struct wiphy *wiphy, bcm_struct_cfgdev *cfgdev,
+ 			cfg80211_mgmt_tx_status(cfgdev, *cookie, buf, len, true, GFP_KERNEL);
+ 			goto exit;
+ 
++		} else if (ieee80211_is_auth(mgmt->frame_control)) {
++			return wl_sae_tx(dev, buf, len);
+ 		} else if (ieee80211_is_action(mgmt->frame_control)) {
+ 			/* Abort the dwell time of any previous off-channel
+ 			* action frame that may be still in effect.  Sending
+@@ -7818,6 +8356,7 @@ static struct cfg80211_ops wl_cfg80211_ops = {
+ 	.set_power_mgmt = wl_cfg80211_set_power_mgmt,
+ 	.connect = wl_cfg80211_connect,
+ 	.disconnect = wl_cfg80211_disconnect,
++	.external_auth = wl_cfg80211_external_auth,
+ 	.suspend = wl_cfg80211_suspend,
+ 	.resume = wl_cfg80211_resume,
+ 	.set_pmksa = wl_cfg80211_set_pmksa,
+@@ -7988,6 +8527,7 @@ static s32 wl_setup_wiphy(struct wireless_dev *wdev, struct device *sdiofunc_dev
+ 	wdev->wiphy->n_cipher_suites = ARRAY_SIZE(__wl_cipher_suites);
+ 	wdev->wiphy->max_remain_on_channel_duration = 5000;
+ 	wdev->wiphy->mgmt_stypes = wl_cfg80211_default_mgmt_stypes;
++	wdev->wiphy->features |= NL80211_FEATURE_SAE;
+ #ifndef WL_POWERSAVE_DISABLED
+ 	wdev->wiphy->flags |= WIPHY_FLAG_PS_ON_BY_DEFAULT;
+ #else
+@@ -11024,6 +11564,7 @@ static s32 wl_init_priv(struct bcm_cfg80211 *cfg)
+ 	mutex_init(&cfg->usr_sync);
+ 	mutex_init(&cfg->event_sync);
+ 	mutex_init(&cfg->scan_complete);
++	wl_sae_init(cfg);
+ 	err = wl_init_scan(cfg);
+ 	if (err)
+ 		return err;
+@@ -11038,6 +11579,7 @@ static s32 wl_init_priv(struct bcm_cfg80211 *cfg)
+ static void wl_deinit_priv(struct bcm_cfg80211 *cfg)
+ {
+ 	DNGL_FUNC(dhd_cfg80211_deinit, (cfg));
++	wl_sae_deinit();
+ 	wl_destroy_event_handler(cfg);
+ 	wl_flush_eq(cfg);
+ 	wl_link_down(cfg);
+@@ -11958,6 +12500,9 @@ static s32 __wl_cfg80211_down(struct bcm_cfg80211 *cfg)
+ #endif
+ #endif /* PROP_TXSTATUS_VSDB */
+ 	WL_DBG(("In\n"));
++	wl_sae_stop();
++	if (wl_sae)
++		wl_sae->roam_changed = false;	/* the firmware starts afresh */
+ 	/* Delete pm_enable_work */
+ 	wl_add_remove_pm_enable_work(cfg, FALSE, WL_HANDLER_DEL);
+ 
+diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.h b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
+new file mode 100644
+index 00000000..2aeaf7aa
+--- /dev/null
++++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
+@@ -0,0 +1,38 @@
++/*
++ * Dongle patch for SAE frames, only for BCM4339 firmware 6.37.39.113.
++ *
++ * TX hook: while FLAG is 1, the next action frame leaves with the frame control
++ * of an authentication frame, and FLAG becomes 2.
++ * RX hook: received authentication frames go to a ring of slots, each with a
++ * 16 bit length, the PLCP header, the frame and its FCS. RXCNT counts them.
++ *
++ * Generated from hook.S. Everything lives in an unused area of the RAM.
++ */
++#ifndef _wl_sae_fw_h_
++#define _wl_sae_fw_h_
++
++#define WL_SAE_CODE_ADDR	0x180040
++#define WL_SAE_FLAG_ADDR	0x180140
++#define WL_SAE_RXCNT_ADDR	0x180144
++#define WL_SAE_RING_ADDR	0x180200
++#define WL_SAE_SLOT_SIZE	256
++#define WL_SAE_SLOTS		6
++
++#define WL_SAE_TX_SITE		0x1892c0
++#define WL_SAE_TX_ORIG		0xb823f02b
++#define WL_SAE_TX_HOOK		0xbebef7f6
++#define WL_SAE_RX_SITE		0x18cacc
++#define WL_SAE_RX_ORIG		0x43f0e92d
++#define WL_SAE_RX_HOOK		0xbac5f7f3
++
++static const u32 wl_sae_code[] = {
++	0x4c17b418, 0x2b016823, 0x29d0d104, 0x21b0d102,
++	0x60232302, 0xf034bc18, 0xb5f0b958, 0x8a956914,
++	0x4f1079a6, 0xeb070933, 0x683b0783, 0x603b3301,
++	0xd1142eb0, 0x68374e0c, 0xd2102f06, 0xeb064e0b,
++	0xf8262607, 0x2dfc5b02, 0x25fcbf88, 0x3b01f814,
++	0x3b01f806, 0xd1f93d01, 0x4e033701, 0xbdf06037,
++	0x00180140, 0x00180150, 0x00180144, 0x00180200,
++};
++
++#endif /* _wl_sae_fw_h_ */
+diff --git a/include/linux/nl80211.h b/include/linux/nl80211.h
+index 3e999869..4aeda2ef 100644
+--- a/include/linux/nl80211.h
++++ b/include/linux/nl80211.h
+@@ -667,6 +667,10 @@
+  *	QoS mapping is relevant for IP packets, it is only valid during an
+  *	association. This is cleared on disassociation and AP restart.
+  *
++ * @NL80211_CMD_EXTERNAL_AUTH: The driver asks user space to authenticate
++ *	(e.g. SAE), user space answers with the resulting status and possibly
++ *	with the PMKID. Only a subset of the upstream interface.
++ *
+  * @NL80211_CMD_MAX: highest used command number
+  * @__NL80211_CMD_AFTER_LAST: internal use
+  */
+@@ -839,6 +843,9 @@ enum nl80211_commands {
+ 
+ 	NL80211_CMD_SET_QOS_MAP,
+ 
++	/* backported, with its upstream number */
++	NL80211_CMD_EXTERNAL_AUTH = 127,
++
+ 	/* add new commands above here */
+ 
+ 	/* used to define NL80211_CMD_MAX below */
+@@ -1515,6 +1522,11 @@ enum nl80211_commands {
+  *	data is in the format defined for the payload of the QoS Map Set element
+  *	in IEEE Std 802.11-2012, 8.4.2.97.
+  *
++ * @NL80211_ATTR_MAC_HINT: suggested BSSID for a connection
++ * @NL80211_ATTR_WIPHY_FREQ_HINT: suggested frequency for a connection
++ * @NL80211_ATTR_BSSID: BSSID of the AP for external authentication
++ * @NL80211_ATTR_EXTERNAL_AUTH_ACTION: see &enum nl80211_external_auth_action
++ *
+  * @NL80211_ATTR_MAX: highest attribute number currently defined
+  * @__NL80211_ATTR_AFTER_LAST: internal use
+  */
+@@ -1843,6 +1855,13 @@ enum nl80211_attrs {
+ 
+ 	NL80211_ATTR_QOS_MAP,
+ 
++	NL80211_ATTR_MAC_HINT,
++	NL80211_ATTR_WIPHY_FREQ_HINT,
++
++	/* backported, with their upstream numbers */
++	NL80211_ATTR_BSSID = 245,
++	NL80211_ATTR_EXTERNAL_AUTH_ACTION = 260,
++
+ 	/* add attributes here, update the policy in nl80211.c */
+ 
+ 	__NL80211_ATTR_AFTER_LAST,
+@@ -2743,6 +2762,7 @@ enum nl80211_auth_type {
+ 	NL80211_AUTHTYPE_SHARED_KEY,
+ 	NL80211_AUTHTYPE_FT,
+ 	NL80211_AUTHTYPE_NETWORK_EAP,
++	NL80211_AUTHTYPE_SAE,
+ 
+ 	/* keep last */
+ 	__NL80211_AUTHTYPE_NUM,
+@@ -2778,6 +2798,7 @@ enum nl80211_mfp {
+ enum nl80211_wpa_versions {
+ 	NL80211_WPA_VERSION_1 = 1 << 0,
+ 	NL80211_WPA_VERSION_2 = 1 << 1,
++	NL80211_WPA_VERSION_3 = 1 << 2,
+ };
+ 
+ /**
+@@ -3243,6 +3264,13 @@ enum nl80211_feature_flags {
+ 	NL80211_FEATURE_SK_TX_STATUS	= 1 << 0,
+ 	NL80211_FEATURE_HT_IBSS		= 1 << 1,
+ 	NL80211_FEATURE_INACTIVITY_TIMER = 1 << 2,
++	/* SAE, for a driver with its own SME through external authentication */
++	NL80211_FEATURE_SAE		= 1 << 5,
++};
++
++enum nl80211_external_auth_action {
++	NL80211_EXTERNAL_AUTH_START,
++	NL80211_EXTERNAL_AUTH_ABORT,
+ };
+ 
+ /**
+diff --git a/include/net/cfg80211.h b/include/net/cfg80211.h
+index 651403bf..0e14f26f 100644
+--- a/include/net/cfg80211.h
++++ b/include/net/cfg80211.h
+@@ -1278,6 +1278,8 @@ struct cfg80211_ibss_params {
+ struct cfg80211_connect_params {
+ 	struct ieee80211_channel *channel;
+ 	u8 *bssid;
++	struct ieee80211_channel *channel_hint;
++	u8 *bssid_hint;
+ 	u8 *ssid;
+ 	size_t ssid_len;
+ 	enum nl80211_auth_type auth_type;
+@@ -1294,6 +1296,24 @@ struct cfg80211_connect_params {
+ 	struct ieee80211_ht_cap ht_capa_mask;
+ };
+ 
++/**
++ * struct cfg80211_external_auth_params - external authentication
++ * @action: what user space shall do (request only)
++ * @bssid: the AP
++ * @ssid: the network
++ * @key_mgmt_suite: AKM suite (request only)
++ * @status: result (answer from user space only)
++ * @pmkid: PMKID of the new PMK, or %NULL (answer from user space only)
++ */
++struct cfg80211_external_auth_params {
++	enum nl80211_external_auth_action action;
++	u8 bssid[ETH_ALEN];
++	struct cfg80211_ssid ssid;
++	u32 key_mgmt_suite;
++	u16 status;
++	const u8 *pmkid;
++};
++
+ /**
+  * enum wiphy_params_flags - set_wiphy_params bitfield values
+  * @WIPHY_PARAM_RETRY_SHORT: wiphy->retry_short has changed
+@@ -1777,6 +1797,9 @@ struct cfg80211_ops {
+ 	int	(*tdls_oper)(struct wiphy *wiphy, struct net_device *dev,
+ 			     u8 *peer, enum nl80211_tdls_operation oper);
+ 
++	int	(*external_auth)(struct wiphy *wiphy, struct net_device *dev,
++				 struct cfg80211_external_auth_params *params);
++
+ 	int	(*probe_client)(struct wiphy *wiphy, struct net_device *dev,
+ 				const u8 *peer, u64 *cookie);
+ 
+@@ -2439,6 +2462,10 @@ struct wireless_dev {
+ 
+ 	u32 ap_unexpected_nlpid;
+ 
++	/* external authentication: who asked to connect, and where the AP is */
++	u32 conn_owner_nlpid;
++	struct ieee80211_channel *ext_auth_chan;
++
+ #ifdef CONFIG_CFG80211_WEXT
+ 	/* wext data */
+ 	struct {
+@@ -3478,6 +3505,18 @@ void cfg80211_new_sta(struct net_device *dev, const u8 *mac_addr,
+  */
+ void cfg80211_del_sta(struct net_device *dev, const u8 *mac_addr, gfp_t gfp);
+ 
++/**
++ * cfg80211_external_auth_request - ask user space to authenticate
++ * @dev: the device that is connecting
++ * @params: the AP and the AKM suite
++ * @gfp: context flags
++ *
++ * The request goes to the socket that asked for the connection.
++ */
++int cfg80211_external_auth_request(struct net_device *dev,
++				   struct cfg80211_external_auth_params *params,
++				   gfp_t gfp);
++
+ /**
+  * cfg80211_rx_mgmt - notification of received, unprocessed management frame
+  * @dev: network device
+diff --git a/net/wireless/nl80211.c b/net/wireless/nl80211.c
+index 10056f81..007d29b8 100644
+--- a/net/wireless/nl80211.c
++++ b/net/wireless/nl80211.c
+@@ -194,6 +194,10 @@ static const struct nla_policy nl80211_policy[NL80211_ATTR_MAX+1] = {
+ 	[NL80211_ATTR_PID] = { .type = NLA_U32 },
+ 	[NL80211_ATTR_4ADDR] = { .type = NLA_U8 },
+ 	[NL80211_ATTR_PMKID] = { .len = WLAN_PMKID_LEN },
++	[NL80211_ATTR_MAC_HINT] = { .len = ETH_ALEN },
++	[NL80211_ATTR_WIPHY_FREQ_HINT] = { .type = NLA_U32 },
++	[NL80211_ATTR_BSSID] = { .len = ETH_ALEN },
++	[NL80211_ATTR_EXTERNAL_AUTH_ACTION] = { .type = NLA_U32 },
+ 	[NL80211_ATTR_DURATION] = { .type = NLA_U32 },
+ 	[NL80211_ATTR_COOKIE] = { .type = NLA_U64 },
+ 	[NL80211_ATTR_TX_RATES] = { .type = NLA_NESTED },
+@@ -4754,7 +4758,8 @@ static bool nl80211_valid_auth_type(enum nl80211_auth_type auth_type)
+ static bool nl80211_valid_wpa_versions(u32 wpa_versions)
+ {
+ 	return !(wpa_versions & ~(NL80211_WPA_VERSION_1 |
+-				  NL80211_WPA_VERSION_2));
++				  NL80211_WPA_VERSION_2 |
++				  NL80211_WPA_VERSION_3));
+ }
+ 
+ static int nl80211_authenticate(struct sk_buff *skb, struct genl_info *info)
+@@ -5537,6 +5542,9 @@ static int nl80211_connect(struct sk_buff *skb, struct genl_info *info)
+ 
+ 	if (info->attrs[NL80211_ATTR_MAC])
+ 		connect.bssid = nla_data(info->attrs[NL80211_ATTR_MAC]);
++	else if (info->attrs[NL80211_ATTR_MAC_HINT])
++		connect.bssid_hint =
++			nla_data(info->attrs[NL80211_ATTR_MAC_HINT]);
+ 	connect.ssid = nla_data(info->attrs[NL80211_ATTR_SSID]);
+ 	connect.ssid_len = nla_len(info->attrs[NL80211_ATTR_SSID]);
+ 
+@@ -5563,6 +5571,14 @@ static int nl80211_connect(struct sk_buff *skb, struct genl_info *info)
+ 			return -EINVAL;
+ 	}
+ 
++	if (!connect.channel && info->attrs[NL80211_ATTR_WIPHY_FREQ_HINT]) {
++		connect.channel_hint = ieee80211_get_channel(wiphy,
++			nla_get_u32(info->attrs[NL80211_ATTR_WIPHY_FREQ_HINT]));
++		if (connect.channel_hint &&
++		    connect.channel_hint->flags & IEEE80211_CHAN_DISABLED)
++			connect.channel_hint = NULL;
++	}
++
+ 	if (connect.privacy && info->attrs[NL80211_ATTR_KEYS]) {
+ 		connkeys = nl80211_parse_connkeys(rdev,
+ 					info->attrs[NL80211_ATTR_KEYS]);
+@@ -5586,6 +5602,7 @@ static int nl80211_connect(struct sk_buff *skb, struct genl_info *info)
+ 		       sizeof(connect.ht_capa));
+ 	}
+ 
++	dev->ieee80211_ptr->conn_owner_nlpid = info->snd_pid;
+ 	err = cfg80211_connect(rdev, dev, &connect, connkeys);
+ 	if (err)
+ 		kfree(connkeys);
+@@ -5680,6 +5697,32 @@ static int nl80211_setdel_pmksa(struct sk_buff *skb, struct genl_info *info)
+ 	return rdev_ops(&rdev->wiphy, dev, &pmksa);
+ }
+ 
++static int nl80211_external_auth(struct sk_buff *skb, struct genl_info *info)
++{
++	struct cfg80211_registered_device *rdev = info->user_ptr[0];
++	struct net_device *dev = info->user_ptr[1];
++	struct cfg80211_external_auth_params params;
++
++	if (!rdev->ops->external_auth)
++		return -EOPNOTSUPP;
++
++	if (dev->ieee80211_ptr->iftype != NL80211_IFTYPE_STATION)
++		return -EOPNOTSUPP;
++
++	if (!info->attrs[NL80211_ATTR_BSSID] ||
++	    !info->attrs[NL80211_ATTR_STATUS_CODE])
++		return -EINVAL;
++
++	memset(&params, 0, sizeof(params));
++	memcpy(params.bssid, nla_data(info->attrs[NL80211_ATTR_BSSID]),
++	       ETH_ALEN);
++	params.status = nla_get_u16(info->attrs[NL80211_ATTR_STATUS_CODE]);
++	if (info->attrs[NL80211_ATTR_PMKID])
++		params.pmkid = nla_data(info->attrs[NL80211_ATTR_PMKID]);
++
++	return rdev->ops->external_auth(&rdev->wiphy, dev, &params);
++}
++
+ static int nl80211_flush_pmksa(struct sk_buff *skb, struct genl_info *info)
+ {
+ 	struct cfg80211_registered_device *rdev = info->user_ptr[0];
+@@ -6029,8 +6072,12 @@ static int nl80211_tx_mgmt(struct sk_buff *skb, struct genl_info *info)
+ 
+ 	dont_wait_for_ack = info->attrs[NL80211_ATTR_DONT_WAIT_FOR_ACK];
+ 
+-	if (!info->attrs[NL80211_ATTR_FRAME] ||
+-	    !info->attrs[NL80211_ATTR_WIPHY_FREQ])
++	if (!info->attrs[NL80211_ATTR_FRAME])
++		return -EINVAL;
++
++	/* external authentication frames may leave the frequency to us */
++	if (!info->attrs[NL80211_ATTR_WIPHY_FREQ] &&
++	    !dev->ieee80211_ptr->ext_auth_chan)
+ 		return -EINVAL;
+ 
+ 	if (!rdev->ops->mgmt_tx)
+@@ -6069,8 +6116,12 @@ static int nl80211_tx_mgmt(struct sk_buff *skb, struct genl_info *info)
+ 
+ 	no_cck = nla_get_flag(info->attrs[NL80211_ATTR_TX_NO_CCK_RATE]);
+ 
+-	freq = nla_get_u32(info->attrs[NL80211_ATTR_WIPHY_FREQ]);
+-	chan = rdev_freq_to_chan(rdev, freq, channel_type);
++	if (info->attrs[NL80211_ATTR_WIPHY_FREQ]) {
++		freq = nla_get_u32(info->attrs[NL80211_ATTR_WIPHY_FREQ]);
++		chan = rdev_freq_to_chan(rdev, freq, channel_type);
++	} else {
++		chan = dev->ieee80211_ptr->ext_auth_chan;
++	}
+ 	if (chan == NULL)
+ 		return -EINVAL;
+ 
+@@ -7217,6 +7268,14 @@ static struct genl_ops nl80211_ops[] = {
+ 		.policy = nl80211_policy,
+ 		.dumpit = nl80211_dump_survey,
+ 	},
++	{
++		.cmd = NL80211_CMD_EXTERNAL_AUTH,
++		.doit = nl80211_external_auth,
++		.policy = nl80211_policy,
++		.flags = GENL_ADMIN_PERM,
++		.internal_flags = NL80211_FLAG_NEED_NETDEV_UP |
++				  NL80211_FLAG_NEED_RTNL,
++	},
+ 	{
+ 		.cmd = NL80211_CMD_SET_PMKSA,
+ 		.doit = nl80211_setdel_pmksa,
+@@ -8226,6 +8285,44 @@ void nl80211_send_sta_del_event(struct cfg80211_registered_device *rdev,
+ 	nlmsg_free(msg);
+ }
+ 
++int cfg80211_external_auth_request(struct net_device *dev,
++				   struct cfg80211_external_auth_params *params,
++				   gfp_t gfp)
++{
++	struct wireless_dev *wdev = dev->ieee80211_ptr;
++	struct cfg80211_registered_device *rdev = wiphy_to_dev(wdev->wiphy);
++	struct sk_buff *msg;
++	void *hdr;
++	u32 nlpid = ACCESS_ONCE(wdev->conn_owner_nlpid);
++
++	if (!nlpid)
++		return -EINVAL;
++
++	msg = nlmsg_new(NLMSG_DEFAULT_SIZE, gfp);
++	if (!msg)
++		return -ENOMEM;
++
++	hdr = nl80211hdr_put(msg, 0, 0, 0, NL80211_CMD_EXTERNAL_AUTH);
++	if (!hdr)
++		goto nla_put_failure;
++
++	NLA_PUT_U32(msg, NL80211_ATTR_WIPHY, rdev->wiphy_idx);
++	NLA_PUT_U32(msg, NL80211_ATTR_IFINDEX, dev->ifindex);
++	NLA_PUT_U32(msg, NL80211_ATTR_AKM_SUITES, params->key_mgmt_suite);
++	NLA_PUT_U32(msg, NL80211_ATTR_EXTERNAL_AUTH_ACTION, params->action);
++	NLA_PUT(msg, NL80211_ATTR_BSSID, ETH_ALEN, params->bssid);
++	NLA_PUT(msg, NL80211_ATTR_SSID, params->ssid.ssid_len,
++		params->ssid.ssid);
++
++	genlmsg_end(msg, hdr);
++	return genlmsg_unicast(wiphy_net(&rdev->wiphy), msg, nlpid);
++
++ nla_put_failure:
++	nlmsg_free(msg);
++	return -ENOBUFS;
++}
++EXPORT_SYMBOL(cfg80211_external_auth_request);
++
+ static bool __nl80211_unexpected_frame(struct net_device *dev, u8 cmd,
+ 				       const u8 *addr, gfp_t gfp)
+ {
+-- 
+2.53.0
+

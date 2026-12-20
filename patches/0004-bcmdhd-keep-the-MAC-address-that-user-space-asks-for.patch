@@ -1,0 +1,106 @@
+From 456e027e5a51d5fd746ba83337c7409586b9c817 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Sat, 19 Dec 2026 09:55:54 +0200
+Subject: [PATCH 04/05] bcmdhd: keep the MAC address that user space asks for
+
+Android changes the address while the interface is down. The dongle loses
+power then and came up with the factory address again. Apply the requested
+one at every start, report the factory address as the permanent one, and
+keep the P2P address different when the primary one is random.
+---
+ drivers/net/wireless/bcmdhd/dhd_linux.c   | 21 +++++++++++++++++++++
+ drivers/net/wireless/bcmdhd/wl_cfg80211.c |  2 +-
+ drivers/net/wireless/bcmdhd/wl_cfgp2p.c   |  2 +-
+ drivers/net/wireless/bcmdhd/wl_cfgp2p.h   |  4 ++++
+ 4 files changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/bcmdhd/dhd_linux.c b/drivers/net/wireless/bcmdhd/dhd_linux.c
+index 1f4a5469..af960ed0 100644
+--- a/drivers/net/wireless/bcmdhd/dhd_linux.c
++++ b/drivers/net/wireless/bcmdhd/dhd_linux.c
+@@ -2309,6 +2309,12 @@ done:
+ 	dhd_net_if_unlock_local(dhd);
+ }
+ 
++/*
++ * The address user space asked for. It changes the address while the interface
++ * is down, and then the dongle loses power, so it is applied at the next start.
++ */
++static struct ether_addr dhd_user_mac;
++
+ static int
+ dhd_set_mac_address(struct net_device *dev, void *addr)
+ {
+@@ -2325,6 +2331,16 @@ dhd_set_mac_address(struct net_device *dev, void *addr)
+ 
+ 	dhdif = dhd->iflist[ifidx];
+ 
++	if (ifidx == 0) {
++		if (!is_valid_ether_addr(sa->sa_data))
++			return -EADDRNOTAVAIL;
++		memcpy(dhd_user_mac.octet, sa->sa_data, ETHER_ADDR_LEN);
++		if (!dhd->pub.up) {
++			memcpy(dev->dev_addr, sa->sa_data, ETHER_ADDR_LEN);
++			return 0;
++		}
++	}
++
+ 	dhd_net_if_lock_local(dhd);
+ 	memcpy(dhdif->mac_addr, sa->sa_data, ETHER_ADDR_LEN);
+ 	dhdif->set_macaddress = TRUE;
+@@ -5693,6 +5709,11 @@ dhd_preinit_ioctls(dhd_pub_t *dhd)
+ #ifdef GET_CUSTOM_MAC_ENABLE
+ 	ret = wifi_platform_get_mac_addr(dhd->info->adapter, ea_addr.octet);
+ 	if (!ret) {
++		if (dhd->info->iflist[0] && dhd->info->iflist[0]->net)
++			memcpy(dhd->info->iflist[0]->net->perm_addr, ea_addr.octet,
++				ETHER_ADDR_LEN);
++		if (!ETHER_ISNULLADDR(dhd_user_mac.octet))
++			memcpy(ea_addr.octet, dhd_user_mac.octet, ETHER_ADDR_LEN);
+ 		memset(buf, 0, sizeof(buf));
+ 		bcm_mkiovar("cur_etheraddr", (void *)&ea_addr, ETHER_ADDR_LEN, buf, sizeof(buf));
+ 		ret = dhd_wl_ioctl_cmd(dhd, WLC_SET_VAR, buf, sizeof(buf), TRUE, 0);
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+index 4f3e50c4..29947350 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+@@ -11796,7 +11796,7 @@ static s32 wl_cfg80211_attach_post(struct net_device *ndev)
+ 				if (cfg->p2p_net) {
+ 					/* Update MAC addr for p2p0 interface here. */
+ 					memcpy(cfg->p2p_net->dev_addr, ndev->dev_addr, ETH_ALEN);
+-					cfg->p2p_net->dev_addr[0] |= 0x02;
++					WL_P2P_DERIVE_MAC(cfg->p2p_net->dev_addr);
+ 					WL_ERR(("%s: p2p_dev_addr="MACDBG "\n",
+ 						cfg->p2p_net->name,
+ 						MAC2STRDBG(cfg->p2p_net->dev_addr)));
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfgp2p.c b/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
+index 184914c6..c917bb97 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
+@@ -1885,7 +1885,7 @@ wl_cfgp2p_generate_bss_mac(struct ether_addr *primary_addr,
+ 	 * primary MAC address with the locally administered bit set.
+ 	 */
+ 	memcpy(out_dev_addr, primary_addr, sizeof(*out_dev_addr));
+-	out_dev_addr->octet[0] |= 0x02;
++	WL_P2P_DERIVE_MAC(out_dev_addr->octet);
+ 
+ 	/* Generate the P2P Interface Address.  If the discovery and connection
+ 	 * BSSCFGs need to simultaneously co-exist, then this address must be
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfgp2p.h b/drivers/net/wireless/bcmdhd/wl_cfgp2p.h
+index c8d83ce0..027d88aa 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfgp2p.h
++++ b/drivers/net/wireless/bcmdhd/wl_cfgp2p.h
+@@ -25,6 +25,10 @@
+  */
+ #ifndef _wl_cfgp2p_h_
+ #define _wl_cfgp2p_h_
++
++/* Another address for P2P, also if the primary one is locally administered */
++#define WL_P2P_DERIVE_MAC(octet) \
++	((octet)[0] = ((octet)[0] & 0x02) ? (octet)[0] ^ 0x04 : (octet)[0] | 0x02)
+ #include <proto/802.11.h>
+ #include <proto/p2p.h>
+ 
+-- 
+2.53.0
+
