@@ -33,10 +33,10 @@ This is an unofficial project. It is not connected to LineageOS, Google, LG, Bro
 
 You need TWRP (`twrp-3.7.0_9-HH.R.17-MADV_WIPEONFORK.img`, from the ROM thread) and the LineageOS 23.2 **GMS Go build 20261212**. Your apps and files are not touched.
 
-1. Download `nexus5-wpa3-install.zip` and `nexus5-wpa3-restore.zip` from the Releases page and copy both to the phone.
+1. Download `nexus5-wpa3-23.2-install.zip` and `nexus5-wpa3-23.2-restore.zip` from the Releases page and copy both to the phone.
 2. Start TWRP: turn the phone off, hold **Volume Down + Power**, pick **Recovery mode** with the volume keys and press Power.
 3. Recommended: tap **Backup**, select **Boot** and **System**, and swipe.
-4. Tap **Install**, choose `nexus5-wpa3-install.zip` and swipe to confirm.
+4. Tap **Install**, choose `nexus5-wpa3-23.2-install.zip` and swipe to confirm.
 5. Wait for "Done." If you see "ERROR", read the line: the zip stops, and undoes what it had written.
 6. Tap **Reboot System**. Do not wipe anything.
 
@@ -44,7 +44,7 @@ The zip checks the phone and the ROM build, and saves the original firmware and 
 
 ## Go back
 
-Flash `nexus5-wpa3-restore.zip` the same way. It needs the `nexus5-wpa3-backup` folder. Without it, flash the ROM zip again.
+Flash `nexus5-wpa3-23.2-restore.zip` the same way. It needs the `nexus5-wpa3-backup` folder. Without it, flash the ROM zip again.
 
 A ROM update also removes the changes. This zip refuses any other build, so wait for a new version of it.
 
