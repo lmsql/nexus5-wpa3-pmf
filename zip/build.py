@@ -21,7 +21,7 @@ def mk(name, mode, extra):
     M = 'META-INF/com/google/android/'
     for n, b in [(M + 'update-binary', s.replace('@MODE@', mode).encode()),
                  (M + 'updater-script', b'# The work is done by update-binary\n')] + extra:
-        i = zipfile.ZipInfo(n, (2026, 12, 19, 0, 0, 0))
+        i = zipfile.ZipInfo(n, (2026, 12, 20, 0, 0, 0))
         i.compress_type = zipfile.ZIP_DEFLATED
         i.create_system = 3
         i.external_attr = (0o755 if n.endswith('binary') else 0o644) << 16
@@ -29,7 +29,7 @@ def mk(name, mode, extra):
     z.close()
     print(name, os.path.getsize(p), h(R(p)))
 
-mk('nexus5-wpa3-install.zip', 'install',
+mk('nexus5-wpa3-24.0-install.zip', 'install',
    [('payload/kernel', kn), ('payload/cyfmac4339-sdio.bin', R(fw)),
     ('LICENCE.cypress', R(lic)), ('COPYING', R(cop))])
-mk('nexus5-wpa3-restore.zip', 'restore', [('COPYING', R(cop))])
+mk('nexus5-wpa3-24.0-restore.zip', 'restore', [('COPYING', R(cop))])

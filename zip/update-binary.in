@@ -3,7 +3,7 @@
 # The same script installs and restores; MODE is set when the zip is built.
 # It never deletes anything: temporary files stay in /tmp until the next reboot.
 MODE=@MODE@
-ROM=1797067048          # ro.build.version.incremental of the 2026-12-12 GMS Go build
+ROM=1797718301          # ro.build.version.incremental of the LineageOS 24.0 build of 2026-12-19
 FD=$2; ZIP=$3
 SYSDEV=/dev/block/platform/msm_sdcc.1/by-name/system
 BOOT=/dev/block/platform/msm_sdcc.1/by-name/boot
@@ -21,8 +21,8 @@ FW_O=1e3c036f10166d02c20a0db1a37940a21ff5618a0317ff6248e669a02512b838
 FW_N=c366f88569dab307dc04aca88dabca74b5333fcf5968f5b36ab96a154fb7718e
 CONF_O=319d795711b4745c977c3cbfa7be0e0fa231bb3e5db2e22d3909e9b998a32846
 CONF_N=c00c7a59755dfae816dc93dc7012b2cef8bf2c4c3d04546defc7a3f722123ae3
-OVL_O=96ae6c068b77319d89d3508831ea1b7ac933b54d44c39fbe12fd0b5cff24bdb3
-OVL_N=ddf3576054c2f28748af172a5a2f0cf3c6318bc621b822cbc685c22d7ba24c33
+OVL_O=b7a29eb68200f5c74fc2717e5c0525d231a708fa5071c4d9cc3d20b97dd9bd3f
+OVL_N=06d3956ea84b8622a2b4f20a7abfb29f31e8d2ed292c445eb0ac65debfe2f588
 K_O=@K_O@
 K_N=@K_N@
 WROTE=; BOOTDONE=
@@ -107,7 +107,7 @@ state() {
 }
 
 ui " "
-ui "Nexus 5: WPA3, PMF, random MAC"
+ui "Nexus 5: WPA3, PMF, random MAC (LineageOS 24.0)"
 if [ $MODE = install ]; then ui "Mode: install"; else ui "Mode: restore the original files"; fi
 ui " "
 [ "$(getprop ro.product.device)" = hammerhead ] || [ "$(getprop ro.build.product)" = hammerhead ] ||
@@ -117,7 +117,7 @@ ui " "
 umount /system 2>/dev/null; umount /system_root 2>/dev/null
 mount -t ext4 -o ro $SYSDEV $S || die "Cannot mount the system partition."
 [ "$(sed -n 's/^ro.build.version.incremental=//p' $S/system/build.prop | head -n 1)" = $ROM ] ||
-  die "Wrong ROM. This package is only for the LineageOS 23.2 GMS Go build of 2026-12-12."
+  die "Wrong ROM. This package is only for the LineageOS 24.0 build of 2026-12-19."
 
 sFW=$(state FW); sCONF=$(state CONF); sOVL=$(state OVL)
 for x in "fw_bcmdhd.bin:$sFW" "wpa_supplicant_overlay.conf:$sCONF" "WifiOverlay.apk:$sOVL"; do
