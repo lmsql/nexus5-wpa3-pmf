@@ -1,5 +1,5 @@
 af8067302947c01fd9eee72befa54c7e3ef8a48fecde7fd71277f2290b2bf0f7 *./COPYING
-fe8fe2a3647ab803023aca281a45b031f4f0e9be5bc0f0038df1a7954bc99e51 *./README.md
+28aa532ebfa250c6da91eaa950aa63fdf66c851c06ae88a7e5b57e797de84350 *./README.md
 01c1eb541e32fb511ad98dc177c5e3ad1d47e0988d45d234c0f49aca931c5d23 *./kernel.config
 908c82eca83e81807cd5e4daed8aa7cba8b4dc1691fe8fcf2c7b793aac6dc47b *./patches/0001-bcmdhd-add-802.11w-PMF-support-for-BCM4339.patch
 6bfb3b5b9ec7c8a20e90dbfbc9400e47d5aea9e1d17885c9ebeba49fdc168a1a *./patches/0002-bcmdhd-add-WPA3-Personal-SAE-through-external-authen.patch
