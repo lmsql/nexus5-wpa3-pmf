@@ -1,0 +1,236 @@
+#!/sbin/sh
+# Nexus 5 (hammerhead) WPA3 / PMF package for TWRP. License: GPL-2.0
+# The same script installs and restores; MODE is set when the zip is built.
+# It never deletes anything: temporary files stay in /tmp until the next reboot.
+MODE=@MODE@
+ROM=1797067048          # ro.build.version.incremental of the 2026-12-12 GMS Go build
+FD=$2; ZIP=$3
+SYSDEV=/dev/block/platform/msm_sdcc.1/by-name/system
+BOOT=/dev/block/platform/msm_sdcc.1/by-name/boot
+BOOTMAX=23068672
+DATA=/data
+T=/tmp/n5wpa3.$$
+S=$T/sys
+B=$DATA/media/0/nexus5-wpa3-backup/$ROM
+V=$S/system/vendor
+FW=$V/firmware/fw_bcmdhd.bin
+CONF=$V/etc/wifi/wpa_supplicant_overlay.conf
+OVL=$V/overlay/WifiOverlay.apk
+# SHA-256: files of the ROM (O) and changed files (N)
+FW_O=1e3c036f10166d02c20a0db1a37940a21ff5618a0317ff6248e669a02512b838
+FW_N=c366f88569dab307dc04aca88dabca74b5333fcf5968f5b36ab96a154fb7718e
+CONF_O=319d795711b4745c977c3cbfa7be0e0fa231bb3e5db2e22d3909e9b998a32846
+CONF_N=c00c7a59755dfae816dc93dc7012b2cef8bf2c4c3d04546defc7a3f722123ae3
+OVL_O=96ae6c068b77319d89d3508831ea1b7ac933b54d44c39fbe12fd0b5cff24bdb3
+OVL_N=ddf3576054c2f28748af172a5a2f0cf3c6318bc621b822cbc685c22d7ba24c33
+K_O=@K_O@
+K_N=@K_N@
+WROTE=; BOOTDONE=
+
+ui() { printf 'ui_print %s\nui_print\n' "$1" >> /proc/self/fd/$FD; }
+sum() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+size() { wc -c < "$1" | tr -d ' '; }
+u32() { od -An -tu4 -j$2 -N4 "$1" | tr -d ' \n'; }
+esc32() { printf '\\%03o\\%03o\\%03o\\%03o' $(($1&255)) $(($1>>8&255)) $(($1>>16&255)) $(($1>>24&255)); }
+le32() { printf "$(esc32 $1)"; }
+# poke FILE OFFSET LENGTH BYTES (the dd of TWRP has no conv=notrunc)
+poke() { { head -c $2 "$1"; printf "$4"; tail -c +$(($2+$3+1)) "$1"; } > $T/poke && cat $T/poke > "$1"; }
+fresh() { sync; echo 3 2>/dev/null > /proc/sys/vm/drop_caches; }
+finish() { sync; umount $S 2>/dev/null; }
+
+# put back everything that this run has already written
+undo() {
+  for n in $WROTE; do
+    eval f=\$$n
+    cat $T/old_$n > "$f"
+  done
+  [ -n "$BOOTDONE" ] && dd if=$T/old_boot of=$BOOT bs=2048 2>/dev/null
+  fresh
+  bad=
+  for n in $WROTE; do
+    eval f=\$$n
+    [ "$(sum "$f")" = "$(sum $T/old_$n)" ] || bad="$bad ${f##*/}"
+  done
+  if [ -n "$BOOTDONE" ]; then
+    [ "$(dd if=$BOOT bs=2048 count=$OLDBLOCKS 2>/dev/null | sha256sum)" = "$(sha256sum < $T/old_boot)" ] || bad="$bad boot"
+  fi
+  [ -z "$bad" ]
+}
+die() {
+  ui " "; ui "ERROR: $1"
+  if [ -n "$WROTE$BOOTDONE" ]; then
+    if undo; then ui "The changes were undone."
+    else ui "Could not put back:$bad. Do not reboot: flash the ROM zip again first."; fi
+  else
+    ui "The ROM was not changed."
+  fi
+  finish; exit 1
+}
+
+# read_boot FILE: sets KS RS PG KP RP END, fails on anything unusual
+read_boot() {
+  [ "$(dd if="$1" bs=8 count=1 2>/dev/null)" = 'ANDROID!' ] || return 1
+  KS=$(u32 "$1" 8); RS=$(u32 "$1" 16); PG=$(u32 "$1" 36)
+  [ "$PG" = 2048 ] && [ "$(u32 "$1" 24)" = 0 ] && [ "$(u32 "$1" 40)" = 0 ] || return 1
+  [ "$KS" -gt 1000000 ] && [ "$RS" -gt 1000 ] || return 1
+  [ "$KS" -lt $BOOTMAX ] && [ "$RS" -lt $BOOTMAX ] || return 1
+  KP=$(((KS+PG-1)/PG)); RP=$(((RS+PG-1)/PG)); END=$(((1+KP+RP)*PG))
+  [ "$END" -le $BOOTMAX ]
+}
+pad() { n=$(((PG-$1%PG)%PG)); [ $n = 0 ] || dd if=/dev/zero bs=1 count=$n 2>/dev/null; }
+ramdisk_of() { dd if="$1" bs=$PG skip=$((1+KP)) count=$RP 2>/dev/null | head -c $RS; }
+kernel_of() { dd if="$1" bs=$PG skip=1 count=$KP 2>/dev/null | head -c $KS; }
+
+# swap_kernel OLDBOOT KERNEL OUT: keeps the header values and the ramdisk
+swap_kernel() {
+  read_boot "$1" || return 1
+  dd if="$1" bs=$PG skip=$((1+KP)) count=$RP 2>/dev/null | head -c $RS > $T/rd
+  [ "$(size $T/rd)" = "$RS" ] || return 1
+  nk=$(size "$2"); rs=$RS
+  dd if="$1" of=$T/hd bs=$PG count=1 2>/dev/null
+  poke $T/hd 8 4 "$(esc32 $nk)"
+  id=$( { cat "$2"; le32 $nk; cat $T/rd; le32 $rs; le32 0; } | sha1sum | cut -d' ' -f1)
+  poke $T/hd 576 20 "$(echo "$id" | sed 's/../\\x&/g')"
+  { cat $T/hd "$2"; pad $nk; cat $T/rd; pad $rs; } > "$3"
+  # read the result back and compare its parts
+  read_boot "$3" && [ "$KS" = "$nk" ] && [ "$RS" = "$rs" ] || return 1
+  [ "$(size "$3")" = "$END" ] || return 1
+  [ "$(kernel_of "$3" | sha256sum)" = "$(sha256sum < "$2")" ] || return 1
+  [ "$(dd if="$3" bs=$PG skip=$((1+KP)) 2>/dev/null | head -c $RS | sha256sum)" = "$(sha256sum < $T/rd)" ]
+}
+
+# state NAME: orig, new or other
+state() {
+  eval f=\$$1 o=\$${1}_O n=\$${1}_N
+  h=$(sum "$f")
+  case "$h" in "$o") echo orig;; "$n") echo new;; *) echo other;; esac
+}
+
+ui " "
+ui "Nexus 5: WPA3, PMF, random MAC"
+if [ $MODE = install ]; then ui "Mode: install"; else ui "Mode: restore the original files"; fi
+ui " "
+[ "$(getprop ro.product.device)" = hammerhead ] || [ "$(getprop ro.build.product)" = hammerhead ] ||
+  die "This is not a Nexus 5 (hammerhead)."
+
+[ ! -e $T ] && mkdir -p $S || die "Cannot use /tmp."
+umount /system 2>/dev/null; umount /system_root 2>/dev/null
+mount -t ext4 -o ro $SYSDEV $S || die "Cannot mount the system partition."
+[ "$(sed -n 's/^ro.build.version.incremental=//p' $S/system/build.prop | head -n 1)" = $ROM ] ||
+  die "Wrong ROM. This package is only for the LineageOS 23.2 GMS Go build of 2026-12-12."
+
+sFW=$(state FW); sCONF=$(state CONF); sOVL=$(state OVL)
+for x in "fw_bcmdhd.bin:$sFW" "wpa_supplicant_overlay.conf:$sCONF" "WifiOverlay.apk:$sOVL"; do
+  [ "${x#*:}" != other ] || die "${x%%:*} is not the file of this ROM."
+done
+
+dd if=$BOOT of=$T/head bs=2048 count=1 2>/dev/null
+read_boot $T/head || die "The boot image has an unknown layout."
+OLDBLOCKS=$((END/2048))
+dd if=$BOOT of=$T/old_boot bs=2048 count=$OLDBLOCKS 2>/dev/null
+[ "$(size $T/old_boot)" = "$END" ] || die "Cannot read the boot partition."
+k=$(kernel_of $T/old_boot | sha256sum | cut -d' ' -f1)
+case "$k" in $K_O) sK=orig;; $K_N) sK=new;; *) sK=other;; esac
+
+if [ $MODE = install ]; then
+  WANT=N
+  unzip -o "$ZIP" payload/kernel payload/cyfmac4339-sdio.bin -d $T >/dev/null 2>&1
+  [ "$(sum $T/payload/kernel)" = $K_N ] && [ "$(sum $T/payload/cyfmac4339-sdio.bin)" = $FW_N ] ||
+    die "The zip is damaged. Download it again."
+
+  [ $sK != other ] || ui "Note: the kernel is not the one of the ROM. It will be replaced."
+  mountpoint -q $DATA || die "/data is not mounted, so there is no place for the backup."
+  mkdir -p $B || die "Cannot create the backup folder."
+  if [ "$(sum $B/fw_bcmdhd.bin)" != $FW_O ]; then
+    if [ $sFW = orig ]; then
+      cat $FW > $B/fw_bcmdhd.bin; fresh
+      [ "$(sum $B/fw_bcmdhd.bin)" = $FW_O ] || die "The backup of the firmware failed."
+    else
+      ui "Note: the firmware was already changed. There is no backup of the original."
+    fi
+  fi
+  if [ ! -s $B/boot.sha256 ] || [ "$(sum $B/boot.img)" != "$(cat $B/boot.sha256)" ]; then
+    if [ $sK != new ]; then
+      : > $B/boot.sha256
+      cat $T/old_boot > $B/boot.img; fresh
+      [ "$(sum $B/boot.img)" = "$(sum $T/old_boot)" ] || die "The backup of the boot image failed."
+      sum $B/boot.img > $B/boot.sha256
+    else
+      ui "Note: the kernel was already changed. There is no backup of the original."
+    fi
+  fi
+  d=${B%/*}
+  { chown -R 1023:1023 $d; chmod 775 $d $B; chmod 664 $B/*; restorecon -R $d; } 2>/dev/null
+  ui "Backup: internal storage, nexus5-wpa3-backup"
+
+  [ $sFW = new ] || cat $T/payload/cyfmac4339-sdio.bin > $T/new_FW
+  [ $sCONF = new ] || sed 's/^pmf=0$/pmf=1/' $CONF > $T/new_CONF
+  if [ $sOVL = orig ]; then
+    # two settings from false to true, and the checksum of resources.arsc (twice)
+    cat $OVL > $T/new_OVL
+    poke $T/new_OVL 14 4 '\221\240\335\156'; poke $T/new_OVL 12304 4 '\221\240\335\156'
+    poke $T/new_OVL 1720 4 '\377\377\377\377'; poke $T/new_OVL 1752 4 '\377\377\377\377'
+  fi
+  if [ $sK != new ]; then
+    swap_kernel $T/old_boot $T/payload/kernel $T/new_boot || die "Cannot build the new boot image."
+  fi
+else
+  WANT=O
+  if [ $sFW = new ]; then
+    [ "$(sum $B/fw_bcmdhd.bin)" = $FW_O ] ||
+      die "No backup of the original firmware. Flash the ROM zip again instead."
+    cat $B/fw_bcmdhd.bin > $T/new_FW
+  fi
+  [ $sCONF = orig ] || sed 's/^pmf=1$/pmf=0/' $CONF > $T/new_CONF
+  if [ $sOVL = new ]; then
+    cat $OVL > $T/new_OVL
+    poke $T/new_OVL 14 4 '\317\346\001\346'; poke $T/new_OVL 12304 4 '\317\346\001\346'
+    poke $T/new_OVL 1720 4 '\000\000\000\000'; poke $T/new_OVL 1752 4 '\000\000\000\000'
+  fi
+  if [ $sK = new ]; then
+    [ -s $B/boot.sha256 ] && [ "$(sum $B/boot.img)" = "$(cat $B/boot.sha256)" ] && read_boot $B/boot.img ||
+      die "No backup of the original kernel. Flash the ROM zip again instead."
+    kernel_of $B/boot.img > $T/new_kernel
+    ramdisk_of $B/boot.img > $T/rd_backup
+    swap_kernel $T/old_boot $T/new_kernel $T/new_boot || die "Cannot build the new boot image."
+    # same ramdisk as in the backup: write the backup itself, so the result is identical
+    if [ "$(sum $T/rd)" = "$(sum $T/rd_backup)" ]; then
+      cat $B/boot.img > $T/new_boot
+      [ "$(sum $T/new_boot)" = "$(cat $B/boot.sha256)" ] && read_boot $T/new_boot || die "Cannot read the backup."
+    fi
+  elif [ $sK = other ]; then
+    ui "Note: the kernel is not from this package. It stays as it is."
+  fi
+fi
+
+# everything is prepared and checked in /tmp before the first write
+for n in FW CONF OVL; do
+  [ -e $T/new_$n ] || continue
+  eval f=\$$n w=\$${n}_$WANT
+  [ "$(sum $T/new_$n)" = $w ] || die "Preparing ${f##*/} failed."
+  cat "$f" > $T/old_$n
+  [ "$(sum $T/old_$n)" = "$(sum "$f")" ] || die "Reading ${f##*/} failed."
+done
+
+for n in FW CONF OVL; do
+  [ -e $T/new_$n ] || continue
+  eval f=\$$n w=\$${n}_$WANT
+  [ -n "$WROTE" ] || mount -o remount,rw $S || die "The system partition is read-only."
+  ui "Writing ${f##*/}"
+  WROTE="$WROTE $n"
+  cat $T/new_$n > "$f"; fresh
+  [ "$(sum "$f")" = $w ] || die "Writing ${f##*/} failed."
+done
+if [ -e $T/new_boot ]; then
+  ui "Writing the kernel. The ramdisk stays the same."
+  BOOTDONE=1
+  dd if=$T/new_boot of=$BOOT bs=2048 2>/dev/null; fresh
+  [ "$(dd if=$BOOT bs=2048 count=$((END/2048)) 2>/dev/null | sha256sum)" = "$(sha256sum < $T/new_boot)" ] ||
+    die "Writing the kernel failed."
+fi
+[ -n "$WROTE$BOOTDONE" ] || ui "Everything was already in place."
+finish
+ui " "
+if [ $MODE = install ]; then ui "Done. Keep the backup folder: the restore zip needs it."; else ui "Done. The original files are back."; fi
+ui " "
+exit 0
