@@ -29,7 +29,7 @@ def mk(name, mode, extra):
     z.close()
     print(name, os.path.getsize(p), h(R(p)))
 
-mk('nexus5-wpa3-install.zip', 'install',
+mk('nexus5-wpa3-23.2-install.zip', 'install',
    [('payload/kernel', kn), ('payload/cyfmac4339-sdio.bin', R(fw)),
     ('LICENCE.cypress', R(lic)), ('COPYING', R(cop))])
-mk('nexus5-wpa3-restore.zip', 'restore', [('COPYING', R(cop))])
+mk('nexus5-wpa3-23.2-restore.zip', 'restore', [('COPYING', R(cop))])
