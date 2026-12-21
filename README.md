@@ -7,9 +7,9 @@ The Nexus 5 came out in 2013, before WPA3 existed. With these changes it can joi
 - **More privacy:** it shows a different random MAC address to each network, instead of its real one.
 - **Newer Wi-Fi firmware:** it uses the newer Cypress firmware (2019) instead of the old Broadcom one (2016).
 
-**Download:** a flashable zip for TWRP is on the [Releases page](https://github.com/lmsql/nexus5-wpa3-pmf/releases), with a second zip that brings the original files back.
+**Download:** a flashable zip for TWRP is on the [Releases page](https://github.com/lmsql/nexus5-wpa3-pmf/releases/tag/v1.1-beta-23.2), with a second zip that brings the original files back.
 
-For LineageOS 24.0 (Android 17), see the [lineage-24.0 branch](https://github.com/lmsql/nexus5-wpa3-pmf/tree/lineage-24.0). It also connects to WPA3-only networks.
+For LineageOS 24.0 (Android 17), see the [lineage-24.0 branch](https://github.com/lmsql/nexus5-wpa3-pmf/tree/lineage-24.0).
 
 I tested it on two Nexus 5 phones. Feedback from others is welcome.
 
@@ -27,8 +27,9 @@ This is an unofficial project. It is not connected to LineageOS, Google, LG, Bro
 
 - ROM: [LineageOS 23.2 by acroreiser](https://xdaforums.com/t/rom-unofficial-16-qpr2-volte-lineageos-23-2-for-nexus-5-hammerhead.4776691/), Android 16, **GMS Go, build 20261212**
 - ROM file: `lineage-23.2-20261212-UNOFFICIAL-hammerhead_gms_go_2gb-signed.zip`
-- Kernel: build #25, the one in the zip.
-- Phones: two Nexus 5 (D821, 16 GB)
+- Kernel: build #31, the one in the zip
+- Phones: two Nexus 5 (D821, 16 GB). Build #31 on one of them, on a clean install of the ROM
+- Both zips work, and WPA3 works on 2.4 and 5 GHz, on WPA3-only and WPA3+WPA2 (mixed) networks
 - Not tested: the vanilla variant and any other build
 
 ## Install with TWRP
@@ -83,15 +84,25 @@ You only need this section if you want to do it by hand.
 
 Back up the original files first. A ROM update can undo all of this.
 
+## Changelog
+
+**v1.1** (kernel build #31)
+- Connects also to networks that allow only WPA3. The fix is by acroreiser (`patches/0006`).
+- LinkLayerStats is turned off, so its errors no longer flood the log (`0007`, by acroreiser).
+- Reconnects on the first try to a WPA3-only network after Wi-Fi is turned off and on (`0008`), and after the router is restarted (`0009`).
+
+**v1.0** (kernel build #25)
+- First release.
+
 ## Build
 
 `make ARCH=arm CROSS_COMPILE=arm-none-eabi- zImage-dtb` (gcc 14.2.1).
 
-The zips are on the Releases page, with the full kernel source of build #25. `zip/build.py` makes them.
+The zips are on the Releases page, with the full kernel source of build #31. `zip/build.py` makes them.
 
 ## Credits
 
-- **acroreiser**, for LineageOS 23.2 on the Nexus 5. All our patches are on top of the `lineage-23.2` kernel, and the zip is made for the GMS Go build: https://xdaforums.com/t/rom-unofficial-16-qpr2-volte-lineageos-23-2-for-nexus-5-hammerhead.4776691/
+- **acroreiser**, for LineageOS 23.2 on the Nexus 5, plus the WPA3-only fix. All our patches are on top of the `lineage-23.2` kernel, and the zip is made for the GMS Go build: https://xdaforums.com/t/rom-unofficial-16-qpr2-volte-lineageos-23-2-for-nexus-5-hammerhead.4776691/
 - **z3DD3r**, for the earlier LineageOS work on the Nexus 5
 - **Nexmon** (SEEMOO Lab), for the map of functions in the older BCM4339 firmware. We used it to find the same functions in the newer firmware and write the WPA3 patch. No Nexmon code is included: https://github.com/seemoo-lab/nexmon
 - The **Linux kernel** developers, for the brcmfmac driver, which showed us how to set up PMF

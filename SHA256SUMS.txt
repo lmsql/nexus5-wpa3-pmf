@@ -1,11 +1,15 @@
 af8067302947c01fd9eee72befa54c7e3ef8a48fecde7fd71277f2290b2bf0f7 *./COPYING
-71f0a567f41ac5c2eeba43496b2d98f29fec899a0d0ee3ba36e5fc10b208dff0 *./README.md
+919a119d51523c99c49d379152e89778c3d417e70f394018d8751e8b2ba5016f *./README.md
 01c1eb541e32fb511ad98dc177c5e3ad1d47e0988d45d234c0f49aca931c5d23 *./kernel.config
 908c82eca83e81807cd5e4daed8aa7cba8b4dc1691fe8fcf2c7b793aac6dc47b *./patches/0001-bcmdhd-add-802.11w-PMF-support-for-BCM4339.patch
 6bfb3b5b9ec7c8a20e90dbfbc9400e47d5aea9e1d17885c9ebeba49fdc168a1a *./patches/0002-bcmdhd-add-WPA3-Personal-SAE-through-external-authen.patch
 b7b401fc86a501256e601dfb460d7e7c2b0627ff1fe5ed5195b8e1bc5c0dad95 *./patches/0003-bcmdhd-repeat-a-join-that-the-AP-put-off-or-did-not-.patch
 be39415144588e0bb0f6090e66bcf9099e6d30a1d6317e7f343d2dc9880c15ff *./patches/0004-bcmdhd-keep-the-MAC-address-that-user-space-asks-for.patch
 bb90aea3347664c5fbc1042c35b81d1d0ea357fb6bf247c30c3c3b3a4a94cb57 *./patches/0005-bcmdhd-add-the-source-of-the-SAE-firmware-patch.patch
+f82124110a07cda14e6d98b0b433363673ef70b1bb778f53947653b3747fef0b *./patches/0006-bcmdhd-allow-pure-WPA3-Personal-SAE-only-networks-on.patch
+47c719ec57b6ea75ef9495805883db843618289f10123ca0df273576b5dd7296 *./patches/0007-bcmdhd-disable-LinkLayerStats.patch
+9ab009a48a2eb7c3442d0dcc9a1a619848eadb336683a5fdd9a7874053a6cb4f *./patches/0008-bcmdhd-patch-the-firmware-also-before-a-join-with-a-.patch
+2f8b6727549035b5f766b3efa1a5d0ab9119cc891386a127ab311809e7d04029 *./patches/0009-bcmdhd-authenticate-with-SAE-again-when-the-AP-refus.patch
 aa1c2f5d79add2c9475bad62276c701ab48694c2d2269bbf4c803ac31a61ffae *./screenshots/rom.png
 a7454d7bb61f683fcba5d33e3f64f708943b6e8f71884ea1c2274a1bd29ccd81 *./screenshots/wpa3-2.4ghz.png
 797a7879022dab4f85fc6dae3fb768c47df117282775952008fa8353a2235400 *./screenshots/wpa3-5ghz.png
