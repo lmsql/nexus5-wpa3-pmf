@@ -1,0 +1,35 @@
+From 2f94c242c0a3351ad978f6f7099dcbdef1c9efe0 Mon Sep 17 00:00:00 2001
+From: Yaroslav Zviezda <acroreiser@gmail.com>
+Date: Sun, 20 Dec 2026 21:53:47 +0200
+Subject: [PATCH 7/9] bcmdhd: disable LinkLayerStats
+
+Unsupported by new firmware.
+
+Fixes logspam:
+
+[  407.850209] CFG80211-ERROR) wl_cfgvendor_lstats_get_info : error (-23) - size = 44
+[  412.788665] CFG80211-ERROR) wl_cfgvendor_lstats_get_info : error (-23) - size = 44
+[  422.800128] CFG80211-ERROR) wl_cfgvendor_lstats_get_info : error (-23) - size = 44
+[  432.809254] CFG80211-ERROR) wl_cfgvendor_lstats_get_info : error (-23) - size = 44
+[  433.878113] CFG80211-ERROR) wl_cfgvendor_lstats_get_info : error (-23) - size = 44
+[  442.815217] CFG80211-ERROR) wl_cfgvendor_lstats_get_info : error (-23) - size = 44
+---
+ drivers/net/wireless/bcmdhd/Makefile | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/bcmdhd/Makefile b/drivers/net/wireless/bcmdhd/Makefile
+index 001415ff..f93e0431 100644
+--- a/drivers/net/wireless/bcmdhd/Makefile
++++ b/drivers/net/wireless/bcmdhd/Makefile
+@@ -59,7 +59,7 @@ DHDCFLAGS += -DGSCAN_SUPPORT
+ DHDCFLAGS += -DWL_VENDOR_EXT_SUPPORT
+ 
+ #Link Statistics
+-DHDCFLAGS += -DLINKSTAT_SUPPORT
++#DHDCFLAGS += -DLINKSTAT_SUPPORT
+ 
+ # Early suspend
+ DHDCFLAGS += -DDHD_USE_EARLYSUSPEND
+-- 
+2.53.0
+
