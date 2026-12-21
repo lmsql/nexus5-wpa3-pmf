@@ -1,0 +1,47 @@
+From 7841f901176b429e766bbe5696f8366ed2b2d536 Mon Sep 17 00:00:00 2001
+From: lmsql <370903475+lmsql@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 23:00:00 +0000
+Subject: [PATCH 8/9] bcmdhd: patch the firmware also before a join with a
+ cached PMKID
+
+The firmware is loaded again each time Wi-Fi is turned on, without the
+SAE patch. Only wl_sae_start() put the patch back, so a join with a
+cached PMKID ran on an unpatched firmware. On an AP that offers only
+SAE, the firmware then refused the join at once (WLC_E_SET_SSID status
+1), and user space saw an authentication failure. A full SAE exchange
+worked on the next try, but after a few such failures Android marked
+the network as having a wrong password.
+
+Patch the firmware in the cached PMKID path too. The patch is skipped
+when it is already in place.
+
+Test: WPA3-Personal only AP, 10 of 10 reconnects after Wi-Fi off/on,
+      each with the cached PMKID on the first try.
+---
+ drivers/net/wireless/bcmdhd/wl_cfg80211.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+index 8c01a754..a5606e8e 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+@@ -4799,7 +4799,16 @@ wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
+ 	sae_sme.auth_type = NL80211_AUTHTYPE_OPEN_SYSTEM;
+ 	sae_sme.crypto.wpa_versions = NL80211_WPA_VERSION_2;
+ 	if (wl_sae_has_pmkid(sme)) {
++		s32 err;
++
+ 		WL_ERR(("SAE: cached PMKID, no new authentication\n"));
++		/* The firmware is reloaded when Wi-Fi is turned on: patch it here too */
++		mutex_lock(&wl_sae->lock);
++		wl_sae->cfg = cfg;
++		err = wl_sae_patch_fw(wl_sae);
++		mutex_unlock(&wl_sae->lock);
++		if (err)
++			return err;
+ 		return wl_cfg80211_do_connect(wiphy, dev, &sae_sme);
+ 	}
+ 	return wl_sae_start(cfg, dev, &sae_sme);
+-- 
+2.53.0
+
