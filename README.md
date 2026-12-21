@@ -28,7 +28,7 @@ This is an unofficial project. It is not connected to LineageOS, Google, LG, Bro
 - ROM: [LineageOS 23.2 by acroreiser](https://xdaforums.com/t/rom-unofficial-16-qpr2-volte-lineageos-23-2-for-nexus-5-hammerhead.4776691/), Android 16, **GMS Go, build 20261212**
 - ROM file: `lineage-23.2-20261212-UNOFFICIAL-hammerhead_gms_go_2gb-signed.zip`
 - Kernel: build #31, the one in the zip
-- Phones: two Nexus 5 (D821, 16 GB). Build #31 on one of them, on a clean install of the ROM
+- Phones: two Nexus 5 (D821, 16 GB)
 - Both zips work, and WPA3 works on 2.4 and 5 GHz, on WPA3-only and WPA3+WPA2 (mixed) networks
 - Not tested: the vanilla variant and any other build
 
