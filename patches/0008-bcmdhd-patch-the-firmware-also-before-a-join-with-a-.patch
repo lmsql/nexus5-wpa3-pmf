@@ -1,7 +1,7 @@
-From 7841f901176b429e766bbe5696f8366ed2b2d536 Mon Sep 17 00:00:00 2001
+From 8ba8516c9629a6a939d15c0005461896d5d99322 Mon Sep 17 00:00:00 2001
 From: lmsql <370903475+lmsql@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 23:00:00 +0000
-Subject: [PATCH 8/9] bcmdhd: patch the firmware also before a join with a
+Subject: [PATCH 08/13] bcmdhd: patch the firmware also before a join with a
  cached PMKID
 
 The firmware is loaded again each time Wi-Fi is turned on, without the
@@ -22,7 +22,7 @@ Test: WPA3-Personal only AP, 10 of 10 reconnects after Wi-Fi off/on,
  1 file changed, 9 insertions(+)
 
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
-index 8c01a754..a5606e8e 100644
+index bfb039d8336..271e565c14f 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 @@ -4799,7 +4799,16 @@ wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
@@ -42,6 +42,3 @@ index 8c01a754..a5606e8e 100644
  		return wl_cfg80211_do_connect(wiphy, dev, &sae_sme);
  	}
  	return wl_sae_start(cfg, dev, &sae_sme);
--- 
-2.53.0
-

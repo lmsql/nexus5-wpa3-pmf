@@ -1,7 +1,7 @@
-From 830d8f8eec97fa769d621c8d24c6af68df117e1a Mon Sep 17 00:00:00 2001
+From 1df12cdd9e773e7ba4d67a0cb8393f71f7fa7a88 Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
-Date: Sat, 19 Dec 2026 09:06:55 +0200
-Subject: [PATCH 03/05] bcmdhd: repeat a join that the AP put off or did not
+Date: Sat, 19 Dec 2026 07:06:55 +0000
+Subject: [PATCH 03/13] bcmdhd: repeat a join that the AP put off or did not
  hear
 
 An AP with 802.11w refuses an association for a short time while it still
@@ -13,7 +13,7 @@ own deauth frames for an old association as the end of a new join.
  1 file changed, 134 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
-index 7feb690a..4f3e50c4 100644
+index 89894c5058f..040f3f64587 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 @@ -512,6 +512,9 @@ wl_cfg80211_add_iw_ie(struct bcm_cfg80211 *cfg, struct net_device *ndev, s32 bss
@@ -206,7 +206,7 @@ index 7feb690a..4f3e50c4 100644
  			wl_clr_drv_status(cfg, DISCONNECTING, ndev);
  			wl_clr_drv_status(cfg, CONNECTING, ndev);
  		} else {
-@@ -11564,6 +11693,7 @@ static s32 wl_init_priv(struct bcm_cfg80211 *cfg)
+@@ -11534,6 +11663,7 @@ static s32 wl_init_priv(struct bcm_cfg80211 *cfg)
  	mutex_init(&cfg->usr_sync);
  	mutex_init(&cfg->event_sync);
  	mutex_init(&cfg->scan_complete);
@@ -214,7 +214,7 @@ index 7feb690a..4f3e50c4 100644
  	wl_sae_init(cfg);
  	err = wl_init_scan(cfg);
  	if (err)
-@@ -11579,6 +11709,7 @@ static s32 wl_init_priv(struct bcm_cfg80211 *cfg)
+@@ -11549,6 +11679,7 @@ static s32 wl_init_priv(struct bcm_cfg80211 *cfg)
  static void wl_deinit_priv(struct bcm_cfg80211 *cfg)
  {
  	DNGL_FUNC(dhd_cfg80211_deinit, (cfg));
@@ -222,7 +222,7 @@ index 7feb690a..4f3e50c4 100644
  	wl_sae_deinit();
  	wl_destroy_event_handler(cfg);
  	wl_flush_eq(cfg);
-@@ -12501,6 +12632,7 @@ static s32 __wl_cfg80211_down(struct bcm_cfg80211 *cfg)
+@@ -12471,6 +12602,7 @@ static s32 __wl_cfg80211_down(struct bcm_cfg80211 *cfg)
  #endif /* PROP_TXSTATUS_VSDB */
  	WL_DBG(("In\n"));
  	wl_sae_stop();
@@ -230,6 +230,3 @@ index 7feb690a..4f3e50c4 100644
  	if (wl_sae)
  		wl_sae->roam_changed = false;	/* the firmware starts afresh */
  	/* Delete pm_enable_work */
--- 
-2.53.0
-

@@ -1,7 +1,7 @@
-From 87b65b38c561b391e859f593fffa7c66abafc077 Mon Sep 17 00:00:00 2001
+From 573076dea8f1e91ef4fccf6e318c23b692ae8c16 Mon Sep 17 00:00:00 2001
 From: Yaroslav Zviezda <acroreiser@gmail.com>
 Date: Sun, 20 Dec 2026 21:53:47 +0200
-Subject: [PATCH 7/9] bcmdhd: disable LinkLayerStats
+Subject: [PATCH 07/13] bcmdhd: disable LinkLayerStats
 
 Unsupported by new firmware.
 
@@ -18,7 +18,7 @@ Fixes logspam:
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/bcmdhd/Makefile b/drivers/net/wireless/bcmdhd/Makefile
-index 001415ff..f93e0431 100644
+index 001415ff2bc..f93e04310de 100644
 --- a/drivers/net/wireless/bcmdhd/Makefile
 +++ b/drivers/net/wireless/bcmdhd/Makefile
 @@ -59,7 +59,7 @@ DHDCFLAGS += -DGSCAN_SUPPORT
@@ -30,6 +30,3 @@ index 001415ff..f93e0431 100644
  
  # Early suspend
  DHDCFLAGS += -DDHD_USE_EARLYSUSPEND
--- 
-2.53.0
-

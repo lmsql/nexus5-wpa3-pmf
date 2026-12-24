@@ -1,7 +1,7 @@
-From 81cb5b21d113d1b7d8d32440e4166db487665e30 Mon Sep 17 00:00:00 2001
+From 2a20a2e0a5a6f37faa7a55d4b9db50c6c79cac0d Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
-Date: Sat, 19 Dec 2026 02:03:07 +0200
-Subject: [PATCH 02/05] bcmdhd: add WPA3-Personal (SAE) through external
+Date: Sat, 19 Dec 2026 00:03:07 +0000
+Subject: [PATCH 02/13] bcmdhd: add WPA3-Personal (SAE) through external
  authentication
 
 User space runs SAE. A small RAM patch for firmware 6.37.39.113 sends and receives the authentication frames. Also fix an unlock without lock in dhdsdio_doiovar().
@@ -16,7 +16,7 @@ User space runs SAE. A small RAM patch for firmware 6.37.39.113 sends and receiv
  create mode 100644 drivers/net/wireless/bcmdhd/wl_sae_fw.h
 
 diff --git a/drivers/net/wireless/bcmdhd/dhd_sdio.c b/drivers/net/wireless/bcmdhd/dhd_sdio.c
-index 36bf613d..5e79ded7 100644
+index 36bf613ddb4..5e79ded7cc7 100644
 --- a/drivers/net/wireless/bcmdhd/dhd_sdio.c
 +++ b/drivers/net/wireless/bcmdhd/dhd_sdio.c
 @@ -3320,8 +3320,9 @@ dhdsdio_doiovar(dhd_bus_t *bus, const bcm_iovar_t *vi, uint32 actionid, const ch
@@ -31,7 +31,7 @@ index 36bf613d..5e79ded7 100644
  	if (plen >= (int)sizeof(int_val))
  		bcopy(params, &int_val, sizeof(int_val));
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
-index 8478948e..7feb690a 100644
+index af6ca014bb3..89894c5058f 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 @@ -72,6 +72,8 @@
@@ -662,7 +662,7 @@ index 8478948e..7feb690a 100644
  #ifndef WL_POWERSAVE_DISABLED
  	wdev->wiphy->flags |= WIPHY_FLAG_PS_ON_BY_DEFAULT;
  #else
-@@ -11024,6 +11564,7 @@ static s32 wl_init_priv(struct bcm_cfg80211 *cfg)
+@@ -10994,6 +11534,7 @@ static s32 wl_init_priv(struct bcm_cfg80211 *cfg)
  	mutex_init(&cfg->usr_sync);
  	mutex_init(&cfg->event_sync);
  	mutex_init(&cfg->scan_complete);
@@ -670,7 +670,7 @@ index 8478948e..7feb690a 100644
  	err = wl_init_scan(cfg);
  	if (err)
  		return err;
-@@ -11038,6 +11579,7 @@ static s32 wl_init_priv(struct bcm_cfg80211 *cfg)
+@@ -11008,6 +11549,7 @@ static s32 wl_init_priv(struct bcm_cfg80211 *cfg)
  static void wl_deinit_priv(struct bcm_cfg80211 *cfg)
  {
  	DNGL_FUNC(dhd_cfg80211_deinit, (cfg));
@@ -678,7 +678,7 @@ index 8478948e..7feb690a 100644
  	wl_destroy_event_handler(cfg);
  	wl_flush_eq(cfg);
  	wl_link_down(cfg);
-@@ -11958,6 +12500,9 @@ static s32 __wl_cfg80211_down(struct bcm_cfg80211 *cfg)
+@@ -11928,6 +12470,9 @@ static s32 __wl_cfg80211_down(struct bcm_cfg80211 *cfg)
  #endif
  #endif /* PROP_TXSTATUS_VSDB */
  	WL_DBG(("In\n"));
@@ -690,7 +690,7 @@ index 8478948e..7feb690a 100644
  
 diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.h b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
 new file mode 100644
-index 00000000..2aeaf7aa
+index 00000000000..2aeaf7aa9ff
 --- /dev/null
 +++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
 @@ -0,0 +1,38 @@
@@ -733,7 +733,7 @@ index 00000000..2aeaf7aa
 +
 +#endif /* _wl_sae_fw_h_ */
 diff --git a/include/linux/nl80211.h b/include/linux/nl80211.h
-index 3e999869..4aeda2ef 100644
+index 3e9998692f0..4aeda2ef322 100644
 --- a/include/linux/nl80211.h
 +++ b/include/linux/nl80211.h
 @@ -667,6 +667,10 @@
@@ -814,7 +814,7 @@ index 3e999869..4aeda2ef 100644
  
  /**
 diff --git a/include/net/cfg80211.h b/include/net/cfg80211.h
-index 651403bf..0e14f26f 100644
+index 651403bf509..0e14f26f06e 100644
 --- a/include/net/cfg80211.h
 +++ b/include/net/cfg80211.h
 @@ -1278,6 +1278,8 @@ struct cfg80211_ibss_params {
@@ -892,7 +892,7 @@ index 651403bf..0e14f26f 100644
   * cfg80211_rx_mgmt - notification of received, unprocessed management frame
   * @dev: network device
 diff --git a/net/wireless/nl80211.c b/net/wireless/nl80211.c
-index 10056f81..007d29b8 100644
+index e92ada4c97c..3eb340928e4 100644
 --- a/net/wireless/nl80211.c
 +++ b/net/wireless/nl80211.c
 @@ -194,6 +194,10 @@ static const struct nla_policy nl80211_policy[NL80211_ATTR_MAX+1] = {
@@ -906,7 +906,7 @@ index 10056f81..007d29b8 100644
  	[NL80211_ATTR_DURATION] = { .type = NLA_U32 },
  	[NL80211_ATTR_COOKIE] = { .type = NLA_U64 },
  	[NL80211_ATTR_TX_RATES] = { .type = NLA_NESTED },
-@@ -4754,7 +4758,8 @@ static bool nl80211_valid_auth_type(enum nl80211_auth_type auth_type)
+@@ -4752,7 +4756,8 @@ static bool nl80211_valid_auth_type(enum nl80211_auth_type auth_type)
  static bool nl80211_valid_wpa_versions(u32 wpa_versions)
  {
  	return !(wpa_versions & ~(NL80211_WPA_VERSION_1 |
@@ -916,7 +916,7 @@ index 10056f81..007d29b8 100644
  }
  
  static int nl80211_authenticate(struct sk_buff *skb, struct genl_info *info)
-@@ -5537,6 +5542,9 @@ static int nl80211_connect(struct sk_buff *skb, struct genl_info *info)
+@@ -5535,6 +5540,9 @@ static int nl80211_connect(struct sk_buff *skb, struct genl_info *info)
  
  	if (info->attrs[NL80211_ATTR_MAC])
  		connect.bssid = nla_data(info->attrs[NL80211_ATTR_MAC]);
@@ -926,7 +926,7 @@ index 10056f81..007d29b8 100644
  	connect.ssid = nla_data(info->attrs[NL80211_ATTR_SSID]);
  	connect.ssid_len = nla_len(info->attrs[NL80211_ATTR_SSID]);
  
-@@ -5563,6 +5571,14 @@ static int nl80211_connect(struct sk_buff *skb, struct genl_info *info)
+@@ -5561,6 +5569,14 @@ static int nl80211_connect(struct sk_buff *skb, struct genl_info *info)
  			return -EINVAL;
  	}
  
@@ -941,7 +941,7 @@ index 10056f81..007d29b8 100644
  	if (connect.privacy && info->attrs[NL80211_ATTR_KEYS]) {
  		connkeys = nl80211_parse_connkeys(rdev,
  					info->attrs[NL80211_ATTR_KEYS]);
-@@ -5586,6 +5602,7 @@ static int nl80211_connect(struct sk_buff *skb, struct genl_info *info)
+@@ -5584,6 +5600,7 @@ static int nl80211_connect(struct sk_buff *skb, struct genl_info *info)
  		       sizeof(connect.ht_capa));
  	}
  
@@ -949,7 +949,7 @@ index 10056f81..007d29b8 100644
  	err = cfg80211_connect(rdev, dev, &connect, connkeys);
  	if (err)
  		kfree(connkeys);
-@@ -5680,6 +5697,32 @@ static int nl80211_setdel_pmksa(struct sk_buff *skb, struct genl_info *info)
+@@ -5678,6 +5695,32 @@ static int nl80211_setdel_pmksa(struct sk_buff *skb, struct genl_info *info)
  	return rdev_ops(&rdev->wiphy, dev, &pmksa);
  }
  
@@ -982,7 +982,7 @@ index 10056f81..007d29b8 100644
  static int nl80211_flush_pmksa(struct sk_buff *skb, struct genl_info *info)
  {
  	struct cfg80211_registered_device *rdev = info->user_ptr[0];
-@@ -6029,8 +6072,12 @@ static int nl80211_tx_mgmt(struct sk_buff *skb, struct genl_info *info)
+@@ -6027,8 +6070,12 @@ static int nl80211_tx_mgmt(struct sk_buff *skb, struct genl_info *info)
  
  	dont_wait_for_ack = info->attrs[NL80211_ATTR_DONT_WAIT_FOR_ACK];
  
@@ -997,7 +997,7 @@ index 10056f81..007d29b8 100644
  		return -EINVAL;
  
  	if (!rdev->ops->mgmt_tx)
-@@ -6069,8 +6116,12 @@ static int nl80211_tx_mgmt(struct sk_buff *skb, struct genl_info *info)
+@@ -6067,8 +6114,12 @@ static int nl80211_tx_mgmt(struct sk_buff *skb, struct genl_info *info)
  
  	no_cck = nla_get_flag(info->attrs[NL80211_ATTR_TX_NO_CCK_RATE]);
  
@@ -1012,7 +1012,7 @@ index 10056f81..007d29b8 100644
  	if (chan == NULL)
  		return -EINVAL;
  
-@@ -7217,6 +7268,14 @@ static struct genl_ops nl80211_ops[] = {
+@@ -7215,6 +7266,14 @@ static struct genl_ops nl80211_ops[] = {
  		.policy = nl80211_policy,
  		.dumpit = nl80211_dump_survey,
  	},
@@ -1027,7 +1027,7 @@ index 10056f81..007d29b8 100644
  	{
  		.cmd = NL80211_CMD_SET_PMKSA,
  		.doit = nl80211_setdel_pmksa,
-@@ -8226,6 +8285,44 @@ void nl80211_send_sta_del_event(struct cfg80211_registered_device *rdev,
+@@ -8224,6 +8283,44 @@ void nl80211_send_sta_del_event(struct cfg80211_registered_device *rdev,
  	nlmsg_free(msg);
  }
  
@@ -1072,6 +1072,3 @@ index 10056f81..007d29b8 100644
  static bool __nl80211_unexpected_frame(struct net_device *dev, u8 cmd,
  				       const u8 *addr, gfp_t gfp)
  {
--- 
-2.53.0
-

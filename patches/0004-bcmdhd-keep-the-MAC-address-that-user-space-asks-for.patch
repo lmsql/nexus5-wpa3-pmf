@@ -1,7 +1,7 @@
-From 456e027e5a51d5fd746ba83337c7409586b9c817 Mon Sep 17 00:00:00 2001
+From 319a069b821054e4e23c030524f118bcc59e7940 Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
-Date: Sat, 19 Dec 2026 09:55:54 +0200
-Subject: [PATCH 04/05] bcmdhd: keep the MAC address that user space asks for
+Date: Sat, 19 Dec 2026 07:55:54 +0000
+Subject: [PATCH 04/13] bcmdhd: keep the MAC address that user space asks for
 
 Android changes the address while the interface is down. The dongle loses
 power then and came up with the factory address again. Apply the requested
@@ -15,7 +15,7 @@ keep the P2P address different when the primary one is random.
  4 files changed, 27 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/wireless/bcmdhd/dhd_linux.c b/drivers/net/wireless/bcmdhd/dhd_linux.c
-index 1f4a5469..af960ed0 100644
+index 1f4a5469388..af960ed04c9 100644
 --- a/drivers/net/wireless/bcmdhd/dhd_linux.c
 +++ b/drivers/net/wireless/bcmdhd/dhd_linux.c
 @@ -2309,6 +2309,12 @@ done:
@@ -61,10 +61,10 @@ index 1f4a5469..af960ed0 100644
  		bcm_mkiovar("cur_etheraddr", (void *)&ea_addr, ETHER_ADDR_LEN, buf, sizeof(buf));
  		ret = dhd_wl_ioctl_cmd(dhd, WLC_SET_VAR, buf, sizeof(buf), TRUE, 0);
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
-index 4f3e50c4..29947350 100644
+index 040f3f64587..1d806d8c2b6 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
-@@ -11796,7 +11796,7 @@ static s32 wl_cfg80211_attach_post(struct net_device *ndev)
+@@ -11766,7 +11766,7 @@ static s32 wl_cfg80211_attach_post(struct net_device *ndev)
  				if (cfg->p2p_net) {
  					/* Update MAC addr for p2p0 interface here. */
  					memcpy(cfg->p2p_net->dev_addr, ndev->dev_addr, ETH_ALEN);
@@ -74,7 +74,7 @@ index 4f3e50c4..29947350 100644
  						cfg->p2p_net->name,
  						MAC2STRDBG(cfg->p2p_net->dev_addr)));
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfgp2p.c b/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
-index 184914c6..c917bb97 100644
+index 184914c6e28..c917bb97d23 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
 @@ -1885,7 +1885,7 @@ wl_cfgp2p_generate_bss_mac(struct ether_addr *primary_addr,
@@ -87,7 +87,7 @@ index 184914c6..c917bb97 100644
  	/* Generate the P2P Interface Address.  If the discovery and connection
  	 * BSSCFGs need to simultaneously co-exist, then this address must be
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfgp2p.h b/drivers/net/wireless/bcmdhd/wl_cfgp2p.h
-index c8d83ce0..027d88aa 100644
+index c8d83ce0e79..027d88aacc2 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfgp2p.h
 +++ b/drivers/net/wireless/bcmdhd/wl_cfgp2p.h
 @@ -25,6 +25,10 @@
@@ -101,6 +101,3 @@ index c8d83ce0..027d88aa 100644
  #include <proto/802.11.h>
  #include <proto/p2p.h>
  
--- 
-2.53.0
-

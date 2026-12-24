@@ -1,7 +1,7 @@
-From 918da80ed39e2c1bde253de711d5a53e3e0546fc Mon Sep 17 00:00:00 2001
+From 087469907d112e11e735f04ae2aae8fa9aa2efcc Mon Sep 17 00:00:00 2001
 From: lmsql <370903475+lmsql@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 15:40:06 +0200
-Subject: [PATCH 10/12] bcmdhd: keep the hotspot firmware when the MAC address
+Subject: [PATCH 10/13] bcmdhd: keep the hotspot firmware when the MAC address
  is changed
 
 Android sets a random MAC address while the interface is down. The next
@@ -15,7 +15,7 @@ Keep the path of the firmware that is in use.
  1 file changed, 6 insertions(+)
 
 diff --git a/drivers/net/wireless/bcmdhd/dhd_linux.c b/drivers/net/wireless/bcmdhd/dhd_linux.c
-index af960ed0..0a8e492e 100644
+index af960ed04c9..0a8e492e90f 100644
 --- a/drivers/net/wireless/bcmdhd/dhd_linux.c
 +++ b/drivers/net/wireless/bcmdhd/dhd_linux.c
 @@ -2337,6 +2337,12 @@ dhd_set_mac_address(struct net_device *dev, void *addr)

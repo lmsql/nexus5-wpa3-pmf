@@ -1,14 +1,15 @@
-From a89a557f43cfa4d3fa21e92b2906730b0b42600b Mon Sep 17 00:00:00 2001
+From 4bc944f8db7ed16321d1d9005e1ad3f4ed2862fc Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
-Date: Fri, 18 Dec 2026 23:51:08 +0200
-Subject: [PATCH 01/05] bcmdhd: add 802.11w (PMF) support for BCM4339
+Date: Fri, 18 Dec 2026 21:51:08 +0000
+Subject: [PATCH 01/13] bcmdhd: add 802.11w (PMF) support for BCM4339
+
 ---
  drivers/net/wireless/bcmdhd/Makefile      |   4 +
  drivers/net/wireless/bcmdhd/wl_cfg80211.c | 145 ++++++++++------------
  2 files changed, 72 insertions(+), 77 deletions(-)
 
 diff --git a/drivers/net/wireless/bcmdhd/Makefile b/drivers/net/wireless/bcmdhd/Makefile
-index 559ac956..001415ff 100644
+index 559ac956166..001415ff2bc 100644
 --- a/drivers/net/wireless/bcmdhd/Makefile
 +++ b/drivers/net/wireless/bcmdhd/Makefile
 @@ -141,6 +141,10 @@ ifneq ($(filter y, $(CONFIG_BCM4356) $(CONFIG_BCM4358)),)
@@ -23,7 +24,7 @@ index 559ac956..001415ff 100644
    DHDCFLAGS += -DSOMC_MIMO
  endif
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
-index 48711fc0..8478948e 100644
+index 3006c9fe69d..af6ca014bb3 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 @@ -251,6 +251,9 @@ common_iface_combinations[] = {
@@ -239,6 +240,3 @@ index 48711fc0..8478948e 100644
  }
  
  static s32
--- 
-2.53.0
-

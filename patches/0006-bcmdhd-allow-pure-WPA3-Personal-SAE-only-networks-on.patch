@@ -1,7 +1,7 @@
-From 5a1062ca561dff4d0999c5096b8f650c9a735ff1 Mon Sep 17 00:00:00 2001
+From 195510650ee03d5f847763cd4549b66c586c7189 Mon Sep 17 00:00:00 2001
 From: Yaroslav Zviezda <acroreiser@gmail.com>
 Date: Sun, 20 Dec 2026 21:24:02 +0200
-Subject: [PATCH 6/9] bcmdhd: allow pure WPA3-Personal (SAE-only) networks on
+Subject: [PATCH 06/13] bcmdhd: allow pure WPA3-Personal (SAE-only) networks on
  BCM4339
 
 The 6.37.39.113 firmware's Beacon/ProbeResp RSN IE parser (0x18c81c)
@@ -31,7 +31,7 @@ Signed-off-by: Yaroslav Zviezda <acroreiser@gmail.com>
  3 files changed, 34 insertions(+), 13 deletions(-)
 
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
-index 29947350..8c01a754 100644
+index 1d806d8c2b6..bfb039d8336 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 @@ -4370,7 +4370,7 @@ static s32 wl_sae_write32(struct wl_sae *sae, u32 addr, u32 val)
@@ -74,7 +74,7 @@ index 29947350..8c01a754 100644
  	WL_ERR(("SAE: firmware patched\n"));
  	return BCME_OK;
 diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.S b/drivers/net/wireless/bcmdhd/wl_sae_fw.S
-index 26ed0af6..a77a33db 100644
+index 26ed0af6a75..a77a33dbcdb 100644
 --- a/drivers/net/wireless/bcmdhd/wl_sae_fw.S
 +++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.S
 @@ -1,18 +1,18 @@
@@ -129,7 +129,7 @@ index 26ed0af6..a77a33db 100644
 +	cmp	r2, #1
 +	.hword 0xf00c, 0xbc46	@ b.w 0x18c94c
 diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.h b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
-index 2cf011b1..4cbc607a 100644
+index 2cf011b11e9..4cbc607ac31 100644
 --- a/drivers/net/wireless/bcmdhd/wl_sae_fw.h
 +++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
 @@ -25,6 +25,10 @@
@@ -151,6 +151,3 @@ index 2cf011b1..4cbc607a 100644
  };
  
  #endif /* _wl_sae_fw_h_ */
--- 
-2.53.0
-

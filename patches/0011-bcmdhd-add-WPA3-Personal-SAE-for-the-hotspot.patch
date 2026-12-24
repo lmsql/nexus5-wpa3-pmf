@@ -1,7 +1,7 @@
-From 0a5f0ae5251c28125ddd5359d9fa1b8757cf009b Mon Sep 17 00:00:00 2001
+From 7f4168676663d505da9d3b17183c215d7f1f098e Mon Sep 17 00:00:00 2001
 From: lmsql <370903475+lmsql@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 15:40:07 +0200
-Subject: [PATCH 11/12] bcmdhd: add WPA3-Personal (SAE) for the hotspot
+Subject: [PATCH 11/13] bcmdhd: add WPA3-Personal (SAE) for the hotspot
 
 hostapd does the SAE authentication. A patch in the dongle RAM hands the
 authentication frames of the clients to it, lets the firmware associate
@@ -31,7 +31,7 @@ Hotspots with WPA2 only are not changed.
  create mode 100644 drivers/net/wireless/bcmdhd/wl_sae_ap_fw.h
 
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
-index 9bfeab18..4963b386 100644
+index f762d7f0c1c..628af688249 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 @@ -74,6 +74,7 @@
@@ -416,7 +416,7 @@ index 9bfeab18..4963b386 100644
  		/* SoftAp on primary Interface.
  		 * Shut down AP and turn on MPC
  		 */
-@@ -12720,6 +13013,7 @@ static s32 __wl_cfg80211_down(struct bcm_cfg80211 *cfg)
+@@ -12690,6 +12983,7 @@ static s32 __wl_cfg80211_down(struct bcm_cfg80211 *cfg)
  #endif
  #endif /* PROP_TXSTATUS_VSDB */
  	WL_DBG(("In\n"));
@@ -425,7 +425,7 @@ index 9bfeab18..4963b386 100644
  	wl_rejoin_cancel();
  	if (wl_sae)
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.h b/drivers/net/wireless/bcmdhd/wl_cfg80211.h
-index 306ebb85..2e84dd53 100644
+index f52999c9395..d3c1c4c0cbf 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.h
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.h
 @@ -965,4 +965,5 @@ struct net_device *wl_cfg80211_get_remain_on_channel_ndev(struct bcm_cfg80211 *c
@@ -435,7 +435,7 @@ index 306ebb85..2e84dd53 100644
 +extern void wl_sae_ap_tx_event(u32 event, u32 status);
  #endif				/* _wl_cfg80211_h_ */
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfgp2p.c b/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
-index c917bb97..b6c7f14b 100644
+index c917bb97d23..b6c7f14bf86 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
 @@ -1772,6 +1772,7 @@ wl_cfgp2p_action_tx_complete(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev
@@ -448,7 +448,7 @@ index c917bb97..b6c7f14b 100644
  		if (event_type == WLC_E_ACTION_FRAME_COMPLETE) {
 diff --git a/drivers/net/wireless/bcmdhd/wl_sae_ap_fw.S b/drivers/net/wireless/bcmdhd/wl_sae_ap_fw.S
 new file mode 100644
-index 00000000..7cdd6bd0
+index 00000000000..7cdd6bd0bab
 --- /dev/null
 +++ b/drivers/net/wireless/bcmdhd/wl_sae_ap_fw.S
 @@ -0,0 +1,136 @@
@@ -590,7 +590,7 @@ index 00000000..7cdd6bd0
 +	.ltorg
 diff --git a/drivers/net/wireless/bcmdhd/wl_sae_ap_fw.h b/drivers/net/wireless/bcmdhd/wl_sae_ap_fw.h
 new file mode 100644
-index 00000000..72960fc6
+index 00000000000..72960fc6d42
 --- /dev/null
 +++ b/drivers/net/wireless/bcmdhd/wl_sae_ap_fw.h
 @@ -0,0 +1,52 @@
@@ -647,7 +647,7 @@ index 00000000..72960fc6
 +
 +#endif /* _wl_sae_ap_fw_h_ */
 diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.S b/drivers/net/wireless/bcmdhd/wl_sae_fw.S
-index a77a33db..b8cec29e 100644
+index a77a33dbcdb..b8cec29e7d5 100644
 --- a/drivers/net/wireless/bcmdhd/wl_sae_fw.S
 +++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.S
 @@ -44,7 +44,7 @@ rxhook:	@ (wlc, wrxh, p, wlcif): keep received auth frames in a small ring
@@ -660,7 +660,7 @@ index a77a33db..b8cec29e 100644
  	ldr	r6, =BUF
  	add	r6, r6, r7, lsl #8
 diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.h b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
-index 4cbc607a..8b3ad0a9 100644
+index 4cbc607ac31..8b3ad0a91c9 100644
 --- a/drivers/net/wireless/bcmdhd/wl_sae_fw.h
 +++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
 @@ -16,7 +16,7 @@
@@ -682,10 +682,10 @@ index 4cbc607a..8b3ad0a9 100644
  	0x3b01f806, 0xd1f93d01, 0x4e033701, 0xbdf06037,
  	0x00180140, 0x00180150, 0x00180144, 0x00180200,
 diff --git a/net/wireless/nl80211.c b/net/wireless/nl80211.c
-index 007d29b8..d0db7646 100644
+index 3eb340928e4..28076d7233a 100644
 --- a/net/wireless/nl80211.c
 +++ b/net/wireless/nl80211.c
-@@ -5706,7 +5706,8 @@ static int nl80211_external_auth(struct sk_buff *skb, struct genl_info *info)
+@@ -5704,7 +5704,8 @@ static int nl80211_external_auth(struct sk_buff *skb, struct genl_info *info)
  	if (!rdev->ops->external_auth)
  		return -EOPNOTSUPP;
  

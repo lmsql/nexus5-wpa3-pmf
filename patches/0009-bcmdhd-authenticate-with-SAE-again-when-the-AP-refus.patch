@@ -1,8 +1,8 @@
-From 77ca7032b06b0c60456733306f3184e2070d3c9b Mon Sep 17 00:00:00 2001
+From 5255808ef4351054e8be0a717ad906a1a6b1eda3 Mon Sep 17 00:00:00 2001
 From: lmsql <370903475+lmsql@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 18:00:00 +0000
-Subject: [PATCH 9/9] bcmdhd: authenticate with SAE again when the AP refuses a
- cached PMKID
+Subject: [PATCH 09/13] bcmdhd: authenticate with SAE again when the AP refuses
+ a cached PMKID
 
 On some APs a join with a cached PMKID fails now and then with
 WLC_E_SET_SSID status 1, on 2.4 GHz more often, and always after the AP
@@ -18,7 +18,7 @@ that as a failed connection while the SAE goes on.
  1 file changed, 76 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
-index a5606e8e..9bfeab18 100644
+index 271e565c14f..f762d7f0c1c 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 @@ -512,6 +512,9 @@ wl_cfg80211_add_iw_ie(struct bcm_cfg80211 *cfg, struct net_device *ndev, s32 bss
@@ -147,6 +147,3 @@ index a5606e8e..9bfeab18 100644
  					return 0;
  				wl_bss_connect_done(cfg, ndev, e, data, false);
  			}
--- 
-2.53.0
-

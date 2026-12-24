@@ -1,7 +1,7 @@
-From ecdc03337e1db5e70153444d07dbfa5e6d87b3a6 Mon Sep 17 00:00:00 2001
+From 7507eac713800ccb6034cc4efd8e38e6917cfc33 Mon Sep 17 00:00:00 2001
 From: lmsql <370903475+lmsql@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 20:12:17 +0200
-Subject: [PATCH 12/12] bcmdhd: keep Wi-Fi packets while Bluetooth searches for
+Subject: [PATCH 12/13] bcmdhd: keep Wi-Fi packets while Bluetooth searches for
  devices
 
 With firmware 6.37.39.113, most Wi-Fi packets at 2.4 GHz were lost while
@@ -20,7 +20,7 @@ changed.
  4 files changed, 31 insertions(+)
 
 diff --git a/drivers/net/wireless/bcmdhd/dhd_cfg80211.c b/drivers/net/wireless/bcmdhd/dhd_cfg80211.c
-index 4d7fa2cd..88250f1b 100644
+index 4d7fa2cdd7b..88250f1bf5e 100644
 --- a/drivers/net/wireless/bcmdhd/dhd_cfg80211.c
 +++ b/drivers/net/wireless/bcmdhd/dhd_cfg80211.c
 @@ -172,6 +172,8 @@ wl_dongle_up(struct net_device *ndev)
@@ -33,7 +33,7 @@ index 4d7fa2cd..88250f1b 100644
  	return err;
  }
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
-index 4963b386..2426278f 100644
+index 628af688249..2a10e409808 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
 @@ -7726,6 +7726,7 @@ wl_cfg80211_bcn_bringup_ap(
@@ -53,7 +53,7 @@ index 4963b386..2426278f 100644
  		wl_clr_drv_status(cfg, AP_CREATED, dev);
  		/* Turn on the MPC */
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.h b/drivers/net/wireless/bcmdhd/wl_cfg80211.h
-index 2e84dd53..84eddf54 100644
+index d3c1c4c0cbf..753d7a5b39c 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg80211.h
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.h
 @@ -898,6 +898,7 @@ extern struct bcm_cfg80211 *wl_get_cfg(struct net_device *ndev);
@@ -65,7 +65,7 @@ index 2e84dd53..84eddf54 100644
  #ifdef WL_SUPPORT_AUTO_CHANNEL
  #define CHANSPEC_BUF_SIZE	1024
 diff --git a/drivers/net/wireless/bcmdhd/wl_cfg_btcoex.c b/drivers/net/wireless/bcmdhd/wl_cfg_btcoex.c
-index 0220da12..7b003bba 100644
+index 0220da12d47..7b003bba9ba 100644
 --- a/drivers/net/wireless/bcmdhd/wl_cfg_btcoex.c
 +++ b/drivers/net/wireless/bcmdhd/wl_cfg_btcoex.c
 @@ -399,6 +399,32 @@ void* wl_cfg80211_btcoex_init(struct net_device *ndev)

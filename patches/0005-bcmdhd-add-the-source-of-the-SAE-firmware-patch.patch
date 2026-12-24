@@ -1,7 +1,8 @@
-From 40fa94628d55e6e555fb2cbe690f0653a3a6df82 Mon Sep 17 00:00:00 2001
+From e5c2914112eff8535e72fe3b22bead85ded960ea Mon Sep 17 00:00:00 2001
 From: local <local@localhost>
-Date: Sat, 19 Dec 2026 14:45:36 +0200
-Subject: [PATCH 05/05] bcmdhd: add the source of the SAE firmware patch
+Date: Sat, 19 Dec 2026 12:45:36 +0000
+Subject: [PATCH 05/13] bcmdhd: add the source of the SAE firmware patch
+
 ---
  drivers/net/wireless/bcmdhd/wl_sae_fw.S | 62 +++++++++++++++++++++++++
  drivers/net/wireless/bcmdhd/wl_sae_fw.h |  2 +-
@@ -10,7 +11,7 @@ Subject: [PATCH 05/05] bcmdhd: add the source of the SAE firmware patch
 
 diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.S b/drivers/net/wireless/bcmdhd/wl_sae_fw.S
 new file mode 100644
-index 00000000..26ed0af6
+index 00000000000..26ed0af6a75
 --- /dev/null
 +++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.S
 @@ -0,0 +1,62 @@
@@ -77,7 +78,7 @@ index 00000000..26ed0af6
 +3:	pop	{r4, r5, r6, r7, pc}
 +	.pool
 diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.h b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
-index 2aeaf7aa..2cf011b1 100644
+index 2aeaf7aa9ff..2cf011b11e9 100644
 --- a/drivers/net/wireless/bcmdhd/wl_sae_fw.h
 +++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
 @@ -6,7 +6,7 @@
@@ -89,6 +90,3 @@ index 2aeaf7aa..2cf011b1 100644
   */
  #ifndef _wl_sae_fw_h_
  #define _wl_sae_fw_h_
--- 
-2.53.0
-
