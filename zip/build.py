@@ -21,7 +21,7 @@ def mk(name, mode, extra):
     M = 'META-INF/com/google/android/'
     for n, b in [(M + 'update-binary', s.replace('@MODE@', mode).encode()),
                  (M + 'updater-script', b'# The work is done by update-binary\n')] + extra:
-        i = zipfile.ZipInfo(n, (2026, 12, 19, 0, 0, 0))
+        i = zipfile.ZipInfo(n, (2026, 12, 24, 0, 0, 0))
         i.compress_type = zipfile.ZIP_DEFLATED
         i.create_system = 3
         i.external_attr = (0o755 if n.endswith('binary') else 0o644) << 16
