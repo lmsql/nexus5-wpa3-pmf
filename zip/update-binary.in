@@ -14,15 +14,19 @@ S=$T/sys
 B=$DATA/media/0/nexus5-wpa3-backup/$ROM
 V=$S/system/vendor
 FW=$V/firmware/fw_bcmdhd.bin
+AP=$V/firmware/fw_bcmdhd_apsta.bin      # the firmware for the hotspot
 CONF=$V/etc/wifi/wpa_supplicant_overlay.conf
 OVL=$V/overlay/WifiOverlay.apk
-# SHA-256: files of the ROM (O) and changed files (N)
+# SHA-256: files of the ROM (O), changed files (N), changed by version 1.1 (P)
 FW_O=1e3c036f10166d02c20a0db1a37940a21ff5618a0317ff6248e669a02512b838
 FW_N=c366f88569dab307dc04aca88dabca74b5333fcf5968f5b36ab96a154fb7718e
+AP_O=9fa07fb08b836c72d807636e963f49377f7ff4fb180c619eb024847f5983d49d
+AP_N=$FW_N
 CONF_O=319d795711b4745c977c3cbfa7be0e0fa231bb3e5db2e22d3909e9b998a32846
 CONF_N=c00c7a59755dfae816dc93dc7012b2cef8bf2c4c3d04546defc7a3f722123ae3
 OVL_O=b7a29eb68200f5c74fc2717e5c0525d231a708fa5071c4d9cc3d20b97dd9bd3f
-OVL_N=06d3956ea84b8622a2b4f20a7abfb29f31e8d2ed292c445eb0ac65debfe2f588
+OVL_N=994bf076ab5203b492b3c508a5c7cc4983db002b50a7acfa7bac4c393c6a9476
+OVL_P=06d3956ea84b8622a2b4f20a7abfb29f31e8d2ed292c445eb0ac65debfe2f588
 K_O=@K_O@
 K_N=@K_N@
 WROTE=; BOOTDONE=
@@ -99,15 +103,15 @@ swap_kernel() {
   [ "$(dd if="$3" bs=$PG skip=$((1+KP)) 2>/dev/null | head -c $RS | sha256sum)" = "$(sha256sum < $T/rd)" ]
 }
 
-# state NAME: orig, new or other
+# state NAME: orig, new, prev or other
 state() {
-  eval f=\$$1 o=\$${1}_O n=\$${1}_N
+  eval f=\$$1 o=\$${1}_O n=\$${1}_N p=\$${1}_P
   h=$(sum "$f")
-  case "$h" in "$o") echo orig;; "$n") echo new;; *) echo other;; esac
+  case "$h" in "$o") echo orig;; "$n") echo new;; "$p") echo prev;; *) echo other;; esac
 }
 
 ui " "
-ui "Nexus 5: WPA3, PMF, random MAC (LineageOS 24.0)"
+ui "Nexus 5: WPA3 (also hotspot), PMF, random MAC (LineageOS 24.0)"
 if [ $MODE = install ]; then ui "Mode: install"; else ui "Mode: restore the original files"; fi
 ui " "
 [ "$(getprop ro.product.device)" = hammerhead ] || [ "$(getprop ro.build.product)" = hammerhead ] ||
@@ -119,8 +123,8 @@ mount -t ext4 -o ro $SYSDEV $S || die "Cannot mount the system partition."
 [ "$(sed -n 's/^ro.build.version.incremental=//p' $S/system/build.prop | head -n 1)" = $ROM ] ||
   die "Wrong ROM. This package is only for the LineageOS 24.0 build of 2026-12-19."
 
-sFW=$(state FW); sCONF=$(state CONF); sOVL=$(state OVL)
-for x in "fw_bcmdhd.bin:$sFW" "wpa_supplicant_overlay.conf:$sCONF" "WifiOverlay.apk:$sOVL"; do
+sFW=$(state FW); sAP=$(state AP); sCONF=$(state CONF); sOVL=$(state OVL)
+for x in "fw_bcmdhd.bin:$sFW" "fw_bcmdhd_apsta.bin:$sAP" "wpa_supplicant_overlay.conf:$sCONF" "WifiOverlay.apk:$sOVL"; do
   [ "${x#*:}" != other ] || die "${x%%:*} is not the file of this ROM."
 done
 
@@ -141,14 +145,17 @@ if [ $MODE = install ]; then
   [ $sK != other ] || ui "Note: the kernel is not the one of the ROM. It will be replaced."
   mountpoint -q $DATA || die "/data is not mounted, so there is no place for the backup."
   mkdir -p $B || die "Cannot create the backup folder."
-  if [ "$(sum $B/fw_bcmdhd.bin)" != $FW_O ]; then
-    if [ $sFW = orig ]; then
-      cat $FW > $B/fw_bcmdhd.bin; fresh
-      [ "$(sum $B/fw_bcmdhd.bin)" = $FW_O ] || die "The backup of the firmware failed."
+  for n in FW AP; do
+    eval f=\$$n o=\$${n}_O s=\$s$n
+    b=$B/${f##*/}
+    [ "$(sum $b)" != $o ] || continue
+    if [ $s = orig ]; then
+      cat $f > $b; fresh
+      [ "$(sum $b)" = $o ] || die "The backup of ${f##*/} failed."
     else
-      ui "Note: the firmware was already changed. There is no backup of the original."
+      ui "Note: ${f##*/} was already changed. There is no backup of the original."
     fi
-  fi
+  done
   if [ ! -s $B/boot.sha256 ] || [ "$(sum $B/boot.img)" != "$(cat $B/boot.sha256)" ]; then
     if [ $sK != new ]; then
       : > $B/boot.sha256
@@ -164,28 +171,34 @@ if [ $MODE = install ]; then
   ui "Backup: internal storage, nexus5-wpa3-backup"
 
   [ $sFW = new ] || cat $T/payload/cyfmac4339-sdio.bin > $T/new_FW
+  [ $sAP = new ] || cat $T/payload/cyfmac4339-sdio.bin > $T/new_AP
   [ $sCONF = new ] || sed 's/^pmf=0$/pmf=1/' $CONF > $T/new_CONF
-  if [ $sOVL = orig ]; then
-    # two settings from false to true, and the checksum of resources.arsc (twice)
+  if [ $sOVL != new ]; then
+    # three settings from false to true, and the checksum of resources.arsc (twice)
     cat $OVL > $T/new_OVL
-    poke $T/new_OVL 14 4 '\221\240\335\156'; poke $T/new_OVL 12304 4 '\221\240\335\156'
+    poke $T/new_OVL 14 4 '\327\063\314\353'; poke $T/new_OVL 12304 4 '\327\063\314\353'
     poke $T/new_OVL 1720 4 '\377\377\377\377'; poke $T/new_OVL 1752 4 '\377\377\377\377'
+    poke $T/new_OVL 1824 4 '\377\377\377\377'
   fi
   if [ $sK != new ]; then
     swap_kernel $T/old_boot $T/payload/kernel $T/new_boot || die "Cannot build the new boot image."
   fi
 else
   WANT=O
-  if [ $sFW = new ]; then
-    [ "$(sum $B/fw_bcmdhd.bin)" = $FW_O ] ||
-      die "No backup of the original firmware. Flash the ROM zip again instead."
-    cat $B/fw_bcmdhd.bin > $T/new_FW
-  fi
+  for n in FW AP; do
+    eval f=\$$n o=\$${n}_O s=\$s$n
+    [ $s = new ] || continue
+    b=$B/${f##*/}
+    [ "$(sum $b)" = $o ] ||
+      die "No backup of the original ${f##*/}. Flash the ROM zip again instead."
+    cat $b > $T/new_$n
+  done
   [ $sCONF = orig ] || sed 's/^pmf=1$/pmf=0/' $CONF > $T/new_CONF
-  if [ $sOVL = new ]; then
+  if [ $sOVL != orig ]; then
     cat $OVL > $T/new_OVL
     poke $T/new_OVL 14 4 '\317\346\001\346'; poke $T/new_OVL 12304 4 '\317\346\001\346'
     poke $T/new_OVL 1720 4 '\000\000\000\000'; poke $T/new_OVL 1752 4 '\000\000\000\000'
+    poke $T/new_OVL 1824 4 '\000\000\000\000'
   fi
   if [ $sK = new ]; then
     [ -s $B/boot.sha256 ] && [ "$(sum $B/boot.img)" = "$(cat $B/boot.sha256)" ] && read_boot $B/boot.img ||
@@ -204,7 +217,7 @@ else
 fi
 
 # everything is prepared and checked in /tmp before the first write
-for n in FW CONF OVL; do
+for n in FW AP CONF OVL; do
   [ -e $T/new_$n ] || continue
   eval f=\$$n w=\$${n}_$WANT
   [ "$(sum $T/new_$n)" = $w ] || die "Preparing ${f##*/} failed."
@@ -212,7 +225,7 @@ for n in FW CONF OVL; do
   [ "$(sum $T/old_$n)" = "$(sum "$f")" ] || die "Reading ${f##*/} failed."
 done
 
-for n in FW CONF OVL; do
+for n in FW AP CONF OVL; do
   [ -e $T/new_$n ] || continue
   eval f=\$$n w=\$${n}_$WANT
   [ -n "$WROTE" ] || mount -o remount,rw $S || die "The system partition is read-only."
