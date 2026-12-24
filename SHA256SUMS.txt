@@ -1,6 +1,6 @@
 af8067302947c01fd9eee72befa54c7e3ef8a48fecde7fd71277f2290b2bf0f7 *COPYING
-d33daf53d54837ef2647610898dce280f8c3e9dd93afdc23791bce56c97c480a *README.md
-fc1091fd3f911f4c5b8b467bc83fa61646ec1a6e5b64cb47f9bd1c6634ea2d8a *device/0001-hammerhead-wifi-enable-WPA3-PMF-and-connected-MAC-ra.patch
+ca2ef052e75dd26c96a3218598a9b8f0d00ad8fe82cfbe7c14e1935dd86a0771 *README.md
+13a335d64b6a5c10d7f1e16783c8cbbcf4aefd891a0e5128b0a4afaa1421a3c2 *device/0001-hammerhead-wifi-enable-WPA3-Personal-SAE-for-the-hot.patch
 6b56dafdfd324d8b9f4b06c79a59e3c2e9e68ca66de073db1f8271ebe635c95c *kernel/0001-bcmdhd-add-802.11w-PMF-support-for-BCM4339.patch
 10c266525d3d6500e6e4df05ef02568303478e54f5052dd6bf515e1983412af3 *kernel/0002-bcmdhd-add-WPA3-Personal-SAE-through-external-authen.patch
 eac9fd41e2721af005f14cfa8608e93bde7dabac80e5b4fc22cbe23991ceb1f2 *kernel/0003-bcmdhd-repeat-a-join-that-the-AP-put-off-or-did-not-.patch
@@ -10,9 +10,12 @@ aab4887ad1427fba4eb4a86212ab99ab940020d53b971b0465888c27b41f9fbe *kernel/0006-bc
 0501ff464d2110175864ce8effe7d7322e19ee0d2bf5884c2ba6fea62f5fb675 *kernel/0007-bcmdhd-disable-LinkLayerStats.patch
 3f835d159a24173a4f2cd64557ff58227280d9c18b9ab21fbdeb2a3c63b426c3 *kernel/0008-bcmdhd-patch-the-firmware-also-before-a-join-with-a-.patch
 83f39144d30ebf5e28ea2258ba3ab19ed8e7308174c2c73bd12be015e3e36530 *kernel/0009-bcmdhd-authenticate-with-SAE-again-when-the-AP-refus.patch
+62af5842999556d17e8296f097797ed4792f996618ce79e772fedc7937945f1c *kernel/0010-bcmdhd-keep-the-hotspot-firmware-when-the-MAC-addres.patch
+7b4853145824d7f8fcb266887122c468e3af8555a0f4485a864ce14233685b3e *kernel/0011-bcmdhd-add-WPA3-Personal-SAE-for-the-hotspot.patch
+9d20897feeacb431be6985ce439c5c1ee0865165ea4393c0151d809e09cd76c4 *kernel/0012-bcmdhd-keep-Wi-Fi-packets-while-Bluetooth-searches-f.patch
 8d2cefd63f67a66f6e77934efd31f92d0baab611ed341cac609b6b2f67dfe012 *screenshots/rom.png
 d181f7b7e899724db33cee325389d1818821744b6edd8e8c6f03d81bf1ceef9d *screenshots/wpa3-2.4ghz.png
 acb1191393d273ba6a87ff849f2a1a109651f0a952204e580bf3314b3a076d04 *screenshots/wpa3-5ghz.png
-2e9e6dda2c5c2224440592145387f25e83f14e0369dadccdf11ac9fc22065034 *zImage-dtb
-53b9a764871d12736a7431cde63d764f4cc85337cf0d127655637db9937b3b1c *zip/build.py
-21954478ee62575a9c6be19c6852dcff91cfff35395ee1ce4afd0f7a5d52d306 *zip/update-binary.in
+6cd9eec0e793cb0e6a1c71b2b495ccb0f1892e41ff1b0669ca7fbeaaba685936 *zImage-dtb
+8d007aff4b10df6d42cd9b3259e266b1be9e7dc63a13f1643c3ca6c614a480bf *zip/build.py
+ac1ba46b1a5ea0adb362a9bebd0d3e1f9f7a46e1adb496d2a149e45c4b0972ae *zip/update-binary.in
