@@ -11,7 +11,7 @@ The Nexus 5 came out in 2013, before WPA3 existed. With these changes it can joi
 
 **Download:** a flashable zip for TWRP is on the [Releases page](https://github.com/lmsql/nexus5-wpa3-pmf/releases/tag/v1.2-beta-23.2), with a second zip that brings the original files back.
 
-For LineageOS 24.0 (Android 17), see the [lineage-24.0 branch](https://github.com/lmsql/nexus5-wpa3-pmf/tree/lineage-24.0).
+For LineageOS 24.0 (Android 17) and LineageOS 20.0 (Android 13), see the [lineage-24.0](https://github.com/lmsql/nexus5-wpa3-pmf/tree/lineage-24.0) and [lineage-20.0](https://github.com/lmsql/nexus5-wpa3-pmf/tree/lineage-20.0) branches.
 
 I tested v1.1 on two Nexus 5 phones, and v1.2 briefly on one (see "Tested on"). Feedback from others is welcome.
 
