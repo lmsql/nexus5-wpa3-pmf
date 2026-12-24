@@ -3,7 +3,7 @@
 # The same script installs and restores; MODE is set when the zip is built.
 # It never deletes anything: temporary files stay in /tmp until the next reboot.
 MODE=@MODE@
-ROM=1797067048          # ro.build.version.incremental of the 2026-12-12 GMS Go build
+ROM=eng.dgruzd.20231230.132916   # ro.build.version.incremental of the 2023-12-30 build
 FD=$2; ZIP=$3
 SYSDEV=/dev/block/platform/msm_sdcc.1/by-name/system
 BOOT=/dev/block/platform/msm_sdcc.1/by-name/boot
@@ -16,17 +16,16 @@ V=$S/system/vendor
 FW=$V/firmware/fw_bcmdhd.bin
 AP=$V/firmware/fw_bcmdhd_apsta.bin      # the firmware for the hotspot
 CONF=$V/etc/wifi/wpa_supplicant_overlay.conf
-OVL=$V/overlay/WifiOverlay.apk
-# SHA-256: files of the ROM (O), changed files (N), changed by version 1.1 (P)
+OVL=$S/system/apex/com.android.wifi/priv-app/ServiceWifiResources@TQ3A.230901.001/ServiceWifiResources.apk
+# SHA-256: files of the ROM (O), changed files (N)
 FW_O=1e3c036f10166d02c20a0db1a37940a21ff5618a0317ff6248e669a02512b838
 FW_N=c366f88569dab307dc04aca88dabca74b5333fcf5968f5b36ab96a154fb7718e
 AP_O=9fa07fb08b836c72d807636e963f49377f7ff4fb180c619eb024847f5983d49d
 AP_N=$FW_N
 CONF_O=319d795711b4745c977c3cbfa7be0e0fa231bb3e5db2e22d3909e9b998a32846
 CONF_N=c00c7a59755dfae816dc93dc7012b2cef8bf2c4c3d04546defc7a3f722123ae3
-OVL_O=96ae6c068b77319d89d3508831ea1b7ac933b54d44c39fbe12fd0b5cff24bdb3
-OVL_N=eebf1df93c26791d01f5765d6c3efbc8494ab3a064a9383f3e0799c6a25c1ca0
-OVL_P=ddf3576054c2f28748af172a5a2f0cf3c6318bc621b822cbc685c22d7ba24c33
+OVL_O=89f56f3af2fa33bfb31dfd607b1e6690492be219eada2f3d3cb75d2ba48a4b47
+OVL_N=f24e64f99b374dd82dd0c404ba8ce763a540874d0f37bd9166f594e5918e3420
 K_O=@K_O@
 K_N=@K_N@
 WROTE=; BOOTDONE=
@@ -103,11 +102,11 @@ swap_kernel() {
   [ "$(dd if="$3" bs=$PG skip=$((1+KP)) 2>/dev/null | head -c $RS | sha256sum)" = "$(sha256sum < $T/rd)" ]
 }
 
-# state NAME: orig, new, prev or other
+# state NAME: orig, new or other
 state() {
-  eval f=\$$1 o=\$${1}_O n=\$${1}_N p=\$${1}_P
+  eval f=\$$1 o=\$${1}_O n=\$${1}_N
   h=$(sum "$f")
-  case "$h" in "$o") echo orig;; "$n") echo new;; "$p") echo prev;; *) echo other;; esac
+  case "$h" in "$o") echo orig;; "$n") echo new;; *) echo other;; esac
 }
 
 ui " "
@@ -121,10 +120,10 @@ ui " "
 umount /system 2>/dev/null; umount /system_root 2>/dev/null
 mount -t ext4 -o ro $SYSDEV $S || die "Cannot mount the system partition."
 [ "$(sed -n 's/^ro.build.version.incremental=//p' $S/system/build.prop | head -n 1)" = $ROM ] ||
-  die "Wrong ROM. This package is only for the LineageOS 23.2 GMS Go build of 2026-12-12."
+  die "Wrong ROM. This package is only for the LineageOS 20.0 build of 2023-12-30."
 
 sFW=$(state FW); sAP=$(state AP); sCONF=$(state CONF); sOVL=$(state OVL)
-for x in "fw_bcmdhd.bin:$sFW" "fw_bcmdhd_apsta.bin:$sAP" "wpa_supplicant_overlay.conf:$sCONF" "WifiOverlay.apk:$sOVL"; do
+for x in "fw_bcmdhd.bin:$sFW" "fw_bcmdhd_apsta.bin:$sAP" "wpa_supplicant_overlay.conf:$sCONF" "ServiceWifiResources.apk:$sOVL"; do
   [ "${x#*:}" != other ] || die "${x%%:*} is not the file of this ROM."
 done
 
@@ -176,9 +175,9 @@ if [ $MODE = install ]; then
   if [ $sOVL != new ]; then
     # three settings from false to true, and the checksum of resources.arsc (twice)
     cat $OVL > $T/new_OVL
-    poke $T/new_OVL 14 4 '\327\063\314\353'; poke $T/new_OVL 12304 4 '\327\063\314\353'
-    poke $T/new_OVL 1720 4 '\377\377\377\377'; poke $T/new_OVL 1752 4 '\377\377\377\377'
-    poke $T/new_OVL 1824 4 '\377\377\377\377'
+    poke $T/new_OVL 14 4 '\327\162\072\106'; poke $T/new_OVL 1232912 4 '\327\162\072\106'
+    poke $T/new_OVL 879016 4 '\377\377\377\377'; poke $T/new_OVL 879592 4 '\377\377\377\377'
+    poke $T/new_OVL 879816 4 '\377\377\377\377'
   fi
   if [ $sK != new ]; then
     swap_kernel $T/old_boot $T/payload/kernel $T/new_boot || die "Cannot build the new boot image."
@@ -196,9 +195,9 @@ else
   [ $sCONF = orig ] || sed 's/^pmf=1$/pmf=0/' $CONF > $T/new_CONF
   if [ $sOVL != orig ]; then
     cat $OVL > $T/new_OVL
-    poke $T/new_OVL 14 4 '\317\346\001\346'; poke $T/new_OVL 12304 4 '\317\346\001\346'
-    poke $T/new_OVL 1720 4 '\000\000\000\000'; poke $T/new_OVL 1752 4 '\000\000\000\000'
-    poke $T/new_OVL 1824 4 '\000\000\000\000'
+    poke $T/new_OVL 14 4 '\131\327\023\066'; poke $T/new_OVL 1232912 4 '\131\327\023\066'
+    poke $T/new_OVL 879016 4 '\000\000\000\000'; poke $T/new_OVL 879592 4 '\000\000\000\000'
+    poke $T/new_OVL 879816 4 '\000\000\000\000'
   fi
   if [ $sK = new ]; then
     [ -s $B/boot.sha256 ] && [ "$(sum $B/boot.img)" = "$(cat $B/boot.sha256)" ] && read_boot $B/boot.img ||
