@@ -1,0 +1,103 @@
+From 7067d082ac125ef1da2dff16b957a4424c749e3f Mon Sep 17 00:00:00 2001
+From: lmsql <370903475+lmsql@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 20:12:17 +0200
+Subject: [PATCH 12/12] bcmdhd: keep Wi-Fi packets while Bluetooth searches for
+ devices
+
+With firmware 6.37.39.113, most Wi-Fi packets at 2.4 GHz were lost while
+Bluetooth searched for devices. The older firmware of the ROM does not
+do this.
+
+Clear bit 9 of coexistence parameter 50 each time the firmware comes up,
+as a station and as a hotspot. The search still finds devices and
+Bluetooth audio is not disturbed. Other firmware versions are not
+changed.
+---
+ drivers/net/wireless/bcmdhd/dhd_cfg80211.c  |  2 ++
+ drivers/net/wireless/bcmdhd/wl_cfg80211.c   |  2 ++
+ drivers/net/wireless/bcmdhd/wl_cfg80211.h   |  1 +
+ drivers/net/wireless/bcmdhd/wl_cfg_btcoex.c | 26 +++++++++++++++++++++
+ 4 files changed, 31 insertions(+)
+
+diff --git a/drivers/net/wireless/bcmdhd/dhd_cfg80211.c b/drivers/net/wireless/bcmdhd/dhd_cfg80211.c
+index 4d7fa2cd..88250f1b 100644
+--- a/drivers/net/wireless/bcmdhd/dhd_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/dhd_cfg80211.c
+@@ -172,6 +172,8 @@ wl_dongle_up(struct net_device *ndev)
+ 	err = wldev_ioctl(ndev, WLC_UP, &up, sizeof(up), true);
+ 	if (unlikely(err)) {
+ 		WL_ERR(("WLC_UP error (%d)\n", err));
++	} else {
++		wl_cfg80211_btcoex_fw_fix(ndev);
+ 	}
+ 	return err;
+ }
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+index 4963b386..2426278f 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+@@ -7726,6 +7726,7 @@ wl_cfg80211_bcn_bringup_ap(
+ 			WL_ERR(("WLC_UP error (%d)\n", err));
+ 			goto exit;
+ 		}
++		wl_cfg80211_btcoex_fw_fix(dev);
+ 
+ 		memset(&join_params, 0, sizeof(join_params));
+ 		/* join parameters starts with ssid */
+@@ -8192,6 +8193,7 @@ wl_cfg80211_stop_ap(
+ 			err = -EINVAL;
+ 			goto exit;
+ 		}
++		wl_cfg80211_btcoex_fw_fix(dev);
+ 
+ 		wl_clr_drv_status(cfg, AP_CREATED, dev);
+ 		/* Turn on the MPC */
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.h b/drivers/net/wireless/bcmdhd/wl_cfg80211.h
+index 2e84dd53..84eddf54 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.h
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.h
+@@ -898,6 +898,7 @@ extern struct bcm_cfg80211 *wl_get_cfg(struct net_device *ndev);
+ /* btcoex functions */
+ void* wl_cfg80211_btcoex_init(struct net_device *ndev);
+ void wl_cfg80211_btcoex_deinit(void);
++void wl_cfg80211_btcoex_fw_fix(struct net_device *dev);
+ 
+ #ifdef WL_SUPPORT_AUTO_CHANNEL
+ #define CHANSPEC_BUF_SIZE	1024
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg_btcoex.c b/drivers/net/wireless/bcmdhd/wl_cfg_btcoex.c
+index 0220da12..7b003bba 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg_btcoex.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg_btcoex.c
+@@ -399,6 +399,32 @@ void* wl_cfg80211_btcoex_init(struct net_device *ndev)
+ 	return btco_inf;
+ }
+ 
++/*
++ * Firmware 6.37.39.113 gives a Bluetooth inquiry most of the air time at
++ * 2.4 GHz: while Bluetooth searches for devices, most Wi-Fi packets are lost.
++ * Without bit 9 of coexistence parameter 50, Wi-Fi keeps its packets, the
++ * inquiry still finds devices and Bluetooth audio is not disturbed.
++ * The firmware takes the value only while it is up.
++ */
++void wl_cfg80211_btcoex_fw_fix(struct net_device *dev)
++{
++	char *ver;
++	u32 reg = 50;
++	int val;
++
++	ver = kzalloc(WLC_IOCTL_MEDLEN, GFP_KERNEL);
++	if (!ver)
++		return;
++	if (!wldev_iovar_getbuf(dev, "ver", NULL, 0, ver, WLC_IOCTL_MEDLEN - 1, NULL) &&
++		strstr(ver, "6.37.39.113") &&
++		!dev_wlc_intvar_get_reg(dev, "btc_params", reg, &val) && (val & 0x200)) {
++		val &= ~0x200;
++		if (dev_wlc_intvar_set_reg(dev, "btc_params", (char *)&reg, (char *)&val))
++			WL_ERR(("btc_params 50 was not set\n"));
++	}
++	kfree(ver);
++}
++
+ void wl_cfg80211_btcoex_deinit()
+ {
+ 	if (!btcoex_info_loc)
