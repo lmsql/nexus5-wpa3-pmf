@@ -1,5 +1,5 @@
 af8067302947c01fd9eee72befa54c7e3ef8a48fecde7fd71277f2290b2bf0f7 *COPYING
-ca2ef052e75dd26c96a3218598a9b8f0d00ad8fe82cfbe7c14e1935dd86a0771 *README.md
+ddf5df3be262f3dd21602b4382a556433fffbda471b04e55058d0a2997263d99 *README.md
 13a335d64b6a5c10d7f1e16783c8cbbcf4aefd891a0e5128b0a4afaa1421a3c2 *device/0001-hammerhead-wifi-enable-WPA3-Personal-SAE-for-the-hot.patch
 6b56dafdfd324d8b9f4b06c79a59e3c2e9e68ca66de073db1f8271ebe635c95c *kernel/0001-bcmdhd-add-802.11w-PMF-support-for-BCM4339.patch
 10c266525d3d6500e6e4df05ef02568303478e54f5052dd6bf515e1983412af3 *kernel/0002-bcmdhd-add-WPA3-Personal-SAE-through-external-authen.patch
