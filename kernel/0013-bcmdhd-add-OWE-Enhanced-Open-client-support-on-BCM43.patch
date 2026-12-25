@@ -1,0 +1,180 @@
+From 9521dd31c23ecc1293f4482eef7b63ac2cdd620f Mon Sep 17 00:00:00 2001
+From: Yaroslav Zviezda <acroreiser@gmail.com>
+Date: Fri, 25 Dec 2026 18:39:07 +0200
+Subject: [PATCH 13/15] bcmdhd: add OWE (Enhanced Open) client support on
+ BCM4339
+
+The 6.37.39.113 firmware's Beacon/ProbeResp RSN IE parser (0x18c81c)
+does not recognize the OWE AKM suite (00-0F-AC:18), and wl_cfg80211
+only forwards the RSN IE (EID 48) via the "wpaie" iovar, dropping the
+OWE Diffie-Hellman Parameter Element (EID 255, Ext ID 32) supplied by
+wpa_supplicant.
+
+Extend akmhook (0x1800b0, hooked at 0x18c948) to map AKM 18 (OWE) to
+2 (PSK) alongside AKM 8 (SAE) so OWE APs match wpa_auth = WPA2_AUTH_PSK
+(0x80) during join. Keep WL_SAE_SLOTS at 4 for compatibility with the
+hotspot SAE patch; WL_SAE_AKM_SITE/ORIG/HOOK remain unchanged.
+
+In wl_cfg80211.c:
+- Handle WL_AKM_SUITE_OWE (0x000FAC12) in wl_set_key_mgmt() with
+  WPA2_AUTH_PSK (PMF mode 2 is already derived from the RSN IE).
+- In wl_cfg80211_connect(), handle OWE on the primary interface by
+  disabling firmware roaming (roam_off=1), normalizing wpa_versions to
+  NL80211_WPA_VERSION_2 on a local copy of sme, resolving bssid_hint /
+  channel_hint (with cfg80211_get_bss() fallback), ensuring the firmware
+  patch is loaded under wl_sae->lock, and passing the request straight
+  to wl_cfg80211_do_connect().
+- In wl_cfg80211_do_connect(), append the OWE DH Parameter Element
+  (EID 255, Ext ID 32) to the RSN IE sent via the "wpaie" iovar.
+
+The firmware transmits the combined IE verbatim in AssocReq and
+returns the AP's DH element through "assoc_resp_ies", allowing
+wpa_supplicant to derive the PMK and complete the 4-way handshake.
+
+Tested on 5 GHz (channel 153) with PMF required.
+
+Assisted-by: Gemini <gemini@google.com>
+Signed-off-by: Yaroslav Zviezda <acroreiser@gmail.com>
+---
+ drivers/net/wireless/bcmdhd/wl_cfg80211.c | 55 ++++++++++++++++++++++-
+ drivers/net/wireless/bcmdhd/wl_sae_fw.S   | 10 +++--
+ drivers/net/wireless/bcmdhd/wl_sae_fw.h   |  3 +-
+ 3 files changed, 61 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+index 2426278f646..13a9071899c 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+@@ -254,6 +254,7 @@ common_iface_combinations[] = {
+ #ifdef MFP
+ #define WL_AKM_SUITE_MFP_1X  0x000FAC05
+ #define WL_AKM_SUITE_MFP_PSK 0x000FAC06
++#define WL_AKM_SUITE_OWE	0x000FAC12
+ /* firmware wpa_auth values for the SHA256 AKMs, see brcmu_wifi.h */
+ #define WL_WPA2_AUTH_1X_SHA256	0x1000
+ #define WL_WPA2_AUTH_PSK_SHA256	0x8000
+@@ -3701,6 +3702,7 @@ wl_set_key_mgmt(struct net_device *dev, struct cfg80211_connect_params *sme)
+ 				break;
+ #endif
+ 			case WLAN_AKM_SUITE_SAE:	/* the RSN IE has the real AKM */
++			case WL_AKM_SUITE_OWE:
+ 			case WLAN_AKM_SUITE_PSK:
+ 				val = WPA2_AUTH_PSK;
+ 				break;
+@@ -3964,10 +3966,25 @@ wl_cfg80211_do_connect(struct wiphy *wiphy, struct net_device *dev,
+ 			WL_DBG((" WPA IE is found\n"));
+ 		}
+ 		if (wpa_ie != NULL || wpa2_ie != NULL) {
++			u8 owe_wpaie[128];
++			s32 wpaie_err;
++
+ 			wpaie = (wpa_ie != NULL) ? (u8 *)wpa_ie : (u8 *)wpa2_ie;
+ 			wpaie_len = (wpa_ie != NULL) ? wpa_ie->length : wpa2_ie->len;
+ 			wpaie_len += WPA_RSN_IE_TAG_FIXED_LEN;
+-			wldev_iovar_setbuf(dev, "wpaie", wpaie, wpaie_len,
++			if (wpa2_ie != NULL && sme->crypto.n_akm_suites &&
++			    sme->crypto.akm_suites[0] == WL_AKM_SUITE_OWE) {
++				bcm_tlv_t *dh = bcm_parse_tlvs((u8 *)sme->ie,
++					sme->ie_len, 255);
++				if (dh && dh->len >= 1 && dh->data[0] == 32 &&
++				    wpaie_len + dh->len + 2 <= sizeof(owe_wpaie)) {
++					memcpy(owe_wpaie, wpa2_ie, wpaie_len);
++					memcpy(owe_wpaie + wpaie_len, dh, dh->len + 2);
++					wpaie = owe_wpaie;
++					wpaie_len += dh->len + 2;
++				}
++			}
++			wpaie_err = wldev_iovar_setbuf(dev, "wpaie", wpaie, wpaie_len,
+ 				cfg->ioctl_buf, WLC_IOCTL_MAXLEN, &cfg->ioctl_buf_sync);
+ 		} else {
+ 			wldev_iovar_setbuf(dev, "wpaie", NULL, 0,
+@@ -5129,6 +5146,9 @@ wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
+ 	struct cfg80211_connect_params sae_sme;
+ 	bool is_sae = sme->crypto.n_akm_suites &&
+ 		sme->crypto.akm_suites[0] == WLAN_AKM_SUITE_SAE;
++	bool is_owe = sme->crypto.n_akm_suites &&
++		sme->crypto.akm_suites[0] == WL_AKM_SUITE_OWE;
++	bool is_sae_or_owe = (is_sae || is_owe);
+ 
+ 	RETURN_EIO_IF_NOT_UP(cfg);
+ 	if (dev == bcmcfg_to_prmry_ndev(cfg))
+@@ -5137,7 +5157,38 @@ wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
+ 		return is_sae ? -EOPNOTSUPP : wl_cfg80211_do_connect(wiphy, dev, sme);
+ 	wl_sae_stop();
+ 	if (dev == bcmcfg_to_prmry_ndev(cfg))
+-		wl_sae_set_roaming(wl_sae, dev, is_sae);
++		wl_sae_set_roaming(wl_sae, dev, is_sae_or_owe);
++	if (is_owe) {
++		struct cfg80211_connect_params owe_sme = *sme;
++		u8 owe_bssid[ETH_ALEN];
++		bcm_tlv_t *dh = bcm_parse_tlvs((u8 *)sme->ie, sme->ie_len, 255);
++		s32 err;
++
++		if (dev != bcmcfg_to_prmry_ndev(cfg) || !sme->ssid)
++			return -EOPNOTSUPP;
++		owe_sme.crypto.wpa_versions = NL80211_WPA_VERSION_2;
++		owe_sme.channel = sme->channel ? sme->channel : sme->channel_hint;
++		owe_sme.bssid = sme->bssid ? sme->bssid : sme->bssid_hint;
++		if (!owe_sme.channel || !owe_sme.bssid) {
++			struct cfg80211_bss *bss = cfg80211_get_bss(
++				bcmcfg_to_wiphy(cfg), owe_sme.channel,
++				owe_sme.bssid, owe_sme.ssid, owe_sme.ssid_len,
++				WLAN_CAPABILITY_ESS, WLAN_CAPABILITY_ESS);
++			if (bss) {
++				memcpy(owe_bssid, bss->bssid, ETH_ALEN);
++				owe_sme.bssid = owe_bssid;
++				owe_sme.channel = bss->channel;
++				cfg80211_put_bss(bss);
++			}
++		}
++		mutex_lock(&wl_sae->lock);
++		wl_sae->cfg = cfg;
++		err = wl_sae_patch_fw(wl_sae);
++		mutex_unlock(&wl_sae->lock);
++		if (err)
++			return err;
++		return wl_cfg80211_do_connect(wiphy, dev, &owe_sme);
++	}
+ 	if (!is_sae)
+ 		return wl_cfg80211_do_connect(wiphy, dev, sme);
+ 	if (dev != bcmcfg_to_prmry_ndev(cfg) || !sme->ssid)
+diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.S b/drivers/net/wireless/bcmdhd/wl_sae_fw.S
+index b8cec29e7d5..3716a1d14d3 100644
+--- a/drivers/net/wireless/bcmdhd/wl_sae_fw.S
++++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.S
+@@ -63,11 +63,13 @@ rxhook:	@ (wlc, wrxh, p, wlcif): keep received auth frames in a small ring
+ 	.ltorg			@ 4 pool words at 0x1800a0..0x1800ac
+ 
+ 	.thumb_func
+-akmhook: @ 0x1800b0: map SAE AKM (8) to PSK (2) when parsing Beacon RSN IE
++akmhook: @ 0x1800b0: map SAE (8) and OWE (18) to PSK (2) in Beacon RSN IE
+ 	cmp	r3, #8
+-	bne	4f
+-	movs	r3, #2
++	beq.n	1f
++	cmp	r3, #18
++	bne.n	4f
++1:	movs	r3, #2
+ 	movs	r2, #1
+ 4:	uxtb	r2, r2
+ 	cmp	r2, #1
+-	.hword 0xf00c, 0xbc46	@ b.w 0x18c94c
++	.hword 0xf00c, 0xbc44	@ b.w 0x18c94c
+\ No newline at end of file
+diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.h b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
+index 8b3ad0a91c9..8d08d51a15f 100644
+--- a/drivers/net/wireless/bcmdhd/wl_sae_fw.h
++++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
+@@ -37,7 +37,8 @@ static const u32 wl_sae_code[] = {
+ 	0xf8262607, 0x2dfc5b02, 0x25fcbf88, 0x3b01f814,
+ 	0x3b01f806, 0xd1f93d01, 0x4e033701, 0xbdf06037,
+ 	0x00180140, 0x00180150, 0x00180144, 0x00180200,
+-	0xd1012b08, 0x22012302, 0x2a01b2d2, 0xbc46f00c,
++	0xd0012b08, 0xd1012b12, 0x22012302, 0x2a01b2d2,
++	0xbc44f00c,
+ };
+ 
+ #endif /* _wl_sae_fw_h_ */
+-- 
+2.43.0
+
