@@ -1,7 +1,6 @@
 af8067302947c01fd9eee72befa54c7e3ef8a48fecde7fd71277f2290b2bf0f7 *COPYING
-6ee603d15e7d4dbb56931c3f37f2ff368c49cb90534aa2e2ac416fca7b60504f *README.md
+7732de8fd37fe52d23a7a2d095112143e9b264f075e39434eb4650356bf7e696 *README.md
 13a335d64b6a5c10d7f1e16783c8cbbcf4aefd891a0e5128b0a4afaa1421a3c2 *device/0001-hammerhead-wifi-enable-WPA3-Personal-SAE-for-the-hot.patch
-0e4973d66d28ae80710c26ca4c5c745f0bedabf2477d7a3e39856fc8f86c9842 *device/0002-hammerhead-wifi-declare-Passpoint-Hotspot-2.0.patch
 6b56dafdfd324d8b9f4b06c79a59e3c2e9e68ca66de073db1f8271ebe635c95c *kernel/0001-bcmdhd-add-802.11w-PMF-support-for-BCM4339.patch
 10c266525d3d6500e6e4df05ef02568303478e54f5052dd6bf515e1983412af3 *kernel/0002-bcmdhd-add-WPA3-Personal-SAE-through-external-authen.patch
 eac9fd41e2721af005f14cfa8608e93bde7dabac80e5b4fc22cbe23991ceb1f2 *kernel/0003-bcmdhd-repeat-a-join-that-the-AP-put-off-or-did-not-.patch
@@ -17,6 +16,8 @@ aab4887ad1427fba4eb4a86212ab99ab940020d53b971b0465888c27b41f9fbe *kernel/0006-bc
 7dd986414bcd8f48d965f090462a1ac1f8debda2ef9c43f3a5f2b175a6a59f26 *kernel/0013-bcmdhd-add-OWE-Enhanced-Open-client-support-on-BCM43.patch
 2cf41ac24aee70a0f5946b875b4005326fda7d76b85567aa1a9fe8d6dd7a19a1 *kernel/0014-bcmdhd-accept-ANQP-frames-with-management-frame-prot.patch
 809e6786a80a3b4436e244df21f76a2d5e2f9055847dc221127fd21a9626c1a6 *kernel/0015-bcmdhd-report-a-wrong-WPA3-password-and-only-that-as.patch
+76a2889a5b6e2100e5d59d428fd76b64cab88f78020d4daf15bcc6d84e1e8ea3 *kernel/0016-bcmdhd-do-not-report-a-failed-join-after-SAE-as-a-wr.patch
+b05fad936cc170ef870b0edd6e75f3901ec72246d6dbcea8e62efd88d04f9fce *kernel/0017-bcmdhd-send-ANQP-requests-without-a-search-for-a-Wi-.patch
 8d2cefd63f67a66f6e77934efd31f92d0baab611ed341cac609b6b2f67dfe012 *screenshots/rom.png
 d181f7b7e899724db33cee325389d1818821744b6edd8e8c6f03d81bf1ceef9d *screenshots/wpa3-2.4ghz.png
 acb1191393d273ba6a87ff849f2a1a109651f0a952204e580bf3314b3a076d04 *screenshots/wpa3-5ghz.png
