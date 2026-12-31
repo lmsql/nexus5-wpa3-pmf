@@ -93,7 +93,7 @@ Back up the original files first. A ROM update can undo all of this.
 ## Changelog
 
 **v1.3** (in progress, not released)
-- New: joins open networks with encryption (OWE, "Enhanced Open"). By acroreiser, unchanged from his kernel (`kernel/0013`). He tested it on 5 GHz, channel 153.
+- New: joins open networks with encryption (OWE, "Enhanced Open"). By acroreiser, unchanged from the kernel of the ROM (`kernel/0013`), where it was tested on 5 GHz, channel 153.
 - New: Passpoint (Hotspot 2.0) is declared to Android (`device/0002`), and its questions to the access point (ANQP) are handled also while the connection uses PMF (`0014`). On our Linux 7.3 kernel, with the same Wi-Fi firmware, ANQP got its answers from a test hotspot, and the PMF form was sent and acknowledged. A full automatic connection to a Passpoint network has not been tried.
 - Fixed: with WPA3, an access point that did not answer looked like a wrong password. Now only a password that the access point refused is reported as wrong, and Android asks for it again (`0015`). The same fix was tested on our Linux 7.3 kernel.
 - The three kernel patches also apply to the 23.2 and 20.0 kernels, and the driver builds there.
