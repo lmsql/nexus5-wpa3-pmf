@@ -1,0 +1,57 @@
+From 079b950edc343c0feacc409164b99818dbf3009f Mon Sep 17 00:00:00 2001
+From: lmsql <370903475+lmsql@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 14:46:04 +0000
+Subject: [PATCH 14/15] bcmdhd: accept ANQP frames with management frame
+ protection
+
+Passpoint (Hotspot 2.0) asks the access point about its services with ANQP
+in GAS frames. While the phone is connected with 802.11w (PMF), the same
+frames use the action category "protected dual of public action" (9)
+instead of "public" (4). The driver sent them as unknown frames: with the
+default, shorter time to wait for the answer, without waiting for the
+matching answer, and not at all as a hotspot.
+
+Handle GAS frames of both categories in the same way, for sending and
+receiving.
+---
+ drivers/net/wireless/bcmdhd/wl_cfg80211.c | 8 ++++++--
+ drivers/net/wireless/bcmdhd/wl_cfgp2p.c   | 4 +++-
+ 2 files changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+index 13a9071899c..6ad19ec4984 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+@@ -6671,8 +6671,12 @@ wl_cfg80211_send_action_frame(struct wiphy *wiphy, struct net_device *dev,
+ #endif
+ 
+ 	/* config parameters */
+-	/* Public Action Frame Process - DOT11_ACTION_CAT_PUBLIC */
+-	if (category == DOT11_ACTION_CAT_PUBLIC) {
++	/* Public Action Frame Process - DOT11_ACTION_CAT_PUBLIC,
++	 * and the GAS frames of a connection with management frame protection
++	 */
++	if (category == DOT11_ACTION_CAT_PUBLIC ||
++		(category == DOT11_ACTION_CAT_PDPA &&
++		wl_cfgp2p_is_gas_action(action_frame->data, action_frame_len))) {
+ 		if ((action == P2P_PUB_AF_ACTION) &&
+ 			(action_frame_len >= sizeof(wifi_p2p_pub_act_frame_t))) {
+ 			/* p2p public action frame process */
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfgp2p.c b/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
+index b6c7f14bf86..5e468309a18 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfgp2p.c
+@@ -155,7 +155,9 @@ bool wl_cfgp2p_is_gas_action(void *frame, u32 frame_len)
+ 	sd_act_frm = (wifi_p2psd_gas_pub_act_frame_t *)frame;
+ 	if (frame_len < (sizeof(wifi_p2psd_gas_pub_act_frame_t) - 1))
+ 		return false;
+-	if (sd_act_frm->category != P2PSD_ACTION_CATEGORY)
++	/* with management frame protection the same frames use category 9 */
++	if (sd_act_frm->category != P2PSD_ACTION_CATEGORY &&
++		sd_act_frm->category != DOT11_ACTION_CAT_PDPA)
+ 		return false;
+ 
+ 	if (sd_act_frm->action == P2PSD_ACTION_ID_GAS_IREQ ||
+-- 
+2.43.0
+
