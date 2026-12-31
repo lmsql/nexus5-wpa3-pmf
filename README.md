@@ -1,6 +1,6 @@
 # Nexus 5 (hammerhead): WPA3 (also for the hotspot), PMF and MAC randomization for LineageOS 24.0
 
-> **Test branch for v1.3.** `kernel/0013` to `0015` and `device/0002` are new here. They build, but these versions have not been tested on a phone by us yet. `zImage-dtb` and the zips on the Releases page are still v1.2, without them. For daily use, take the [lineage-24.0](https://github.com/lmsql/nexus5-wpa3-pmf/tree/lineage-24.0) branch.
+> **Test branch for v1.3.** `kernel/0013` to `0017` are new here. They build, but these versions have not been tested on a phone by us yet. `zImage-dtb` and the zips on the Releases page are still v1.2, without them. For daily use, take the [lineage-24.0](https://github.com/lmsql/nexus5-wpa3-pmf/tree/lineage-24.0) branch.
 
 The Nexus 5 came out in 2013, before WPA3 existed. With these changes it can join WPA3 Wi-Fi networks on Android 17.
 
@@ -67,7 +67,7 @@ For the hotspot, choose the security in the hotspot settings: WPA3-Personal, or 
 | Path | Content |
 |---|---|
 | `kernel/` | Patches for [android_kernel_lge_hammerhead](https://github.com/acroreiser/android_kernel_lge_hammerhead), branch `lineage-24.0`, on top of commit `4f152ff8`. Apply in order with `git am` |
-| `device/` | Patch for [android_device_lge_hammerhead](https://github.com/acroreiser/android_device_lge_hammerhead), branch `lineage-24.0`, on top of commit `7a20269`. When `0001` was made, that tree already had the Cypress firmware, `pmf=1` and the settings for WPA3 and the random MAC. `0001` adds the same firmware as the hotspot firmware, and the setting for the WPA3 hotspot; the ROM tree has both of these now. `0002` declares Passpoint and applies on top of commit `09a1294d` |
+| `device/` | Patch for [android_device_lge_hammerhead](https://github.com/acroreiser/android_device_lge_hammerhead), branch `lineage-24.0`, on top of commit `7a20269`. When `0001` was made, that tree already had the Cypress firmware, `pmf=1` and the settings for WPA3 and the random MAC. `0001` adds the same firmware as the hotspot firmware, and the setting for the WPA3 hotspot; the ROM tree has both of these now. |
 | `zImage-dtb` | The kernel of v1.2, built from `kernel/0001` to `0012` with `lineageos_hammerhead_defconfig` |
 | `zip/` | Source of the two TWRP zips |
 | `screenshots/` | The pictures above |
@@ -94,9 +94,9 @@ Back up the original files first. A ROM update can undo all of this.
 
 **v1.3** (in progress, not released)
 - New: joins open networks with encryption (OWE, "Enhanced Open"). By acroreiser, unchanged from the kernel of the ROM (`kernel/0013`), where it was tested on 5 GHz, channel 153.
-- New: Passpoint (Hotspot 2.0) is declared to Android (`device/0002`), and its questions to the access point (ANQP) are handled also while the connection uses PMF (`0014`). On our Linux 7.3 kernel, with the same Wi-Fi firmware, ANQP got its answers from a test hotspot, and the PMF form was sent and acknowledged. A full automatic connection to a Passpoint network has not been tried.
-- Fixed: with WPA3, an access point that did not answer looked like a wrong password. Now only a password that the access point refused is reported as wrong, and Android asks for it again (`0015`). The same fix was tested on our Linux 7.3 kernel.
-- The three kernel patches also apply to the 23.2 and 20.0 kernels, and the driver builds there.
+- Groundwork for Passpoint (Hotspot 2.0): its questions to the access point (ANQP) are handled also while the connection uses PMF (`0014`), and are sent without first searching for a Wi-Fi Direct device (`0017`). Passpoint is not declared to Android yet, so nothing changes for the user. That comes when ANQP has worked on this kernel. On our Linux 7.3 kernel, with the same Wi-Fi firmware, ANQP got its answers from a test hotspot, and the PMF form was sent and acknowledged. A full automatic connection to a Passpoint network has not been tried.
+- Fixed: with WPA3, an access point that did not answer looked like a wrong password. Now only a password that the access point refused is reported as wrong, and Android asks for it again (`0015`). `0015` alone missed a connection that fails after the password was accepted; `0016` adds that. On our Linux 7.3 kernel, whose driver has the same rule, a wrong password was tested on two access points.
+- These kernel patches also apply to the 23.2 and 20.0 kernels, and the driver builds there.
 
 **v1.2** (kernel build #54)
 - New: WPA3 for the phone's own hotspot, as WPA3-Personal or WPA2/WPA3-Personal (`kernel/0011`). The hotspot now uses the Cypress firmware too.

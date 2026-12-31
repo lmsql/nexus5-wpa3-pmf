@@ -1,0 +1,80 @@
+From ec2d660ae1f6d0fed91b6662279b284ad5c5c3b1 Mon Sep 17 00:00:00 2001
+From: lmsql <370903475+lmsql@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:06:37 +0000
+Subject: [PATCH] bcmdhd: do not report a failed join after SAE as a wrong
+ password
+
+When the join after SAE failed, or a join with a cached key, the driver
+reported "unspecified failure" if it had no other reason. The password is
+known to be right at that point, but Android counts this status, and
+"challenge failure", as a wrong password.
+
+Report "authentication timeout" there, so that Android tries again. Other
+reasons, and networks without WPA3, are not changed.
+---
+ drivers/net/wireless/bcmdhd/wl_cfg80211.c | 21 ++++++++++++++++-----
+ 1 file changed, 16 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+index f66f6187377..4b69c95bafa 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+@@ -4344,6 +4344,7 @@ struct wl_sae {
+ 	bool requested;		/* user space was asked to authenticate */
+ 	bool auth_ok;
+ 	bool confirm;		/* the AP has answered our Confirm */
++	bool sae_network;	/* the last connect was to an SAE network */
+ 	bool have_pmkid;
+ 	bool roam_changed;
+ 	s32 saved_roam_off;
+@@ -5176,8 +5177,10 @@ wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
+ 	if (!wl_sae)
+ 		return is_sae ? -EOPNOTSUPP : wl_cfg80211_do_connect(wiphy, dev, sme);
+ 	wl_sae_stop();
+-	if (dev == bcmcfg_to_prmry_ndev(cfg))
++	if (dev == bcmcfg_to_prmry_ndev(cfg)) {
++		wl_sae->sae_network = is_sae;
+ 		wl_sae_set_roaming(wl_sae, dev, is_sae_or_owe);
++	}
+ 	if (is_owe) {
+ 		struct cfg80211_connect_params owe_sme = *sme;
+ 		u8 owe_bssid[ETH_ALEN];
+@@ -10330,6 +10333,7 @@ wl_bss_connect_done(struct bcm_cfg80211 *cfg, struct net_device *ndev,
+ 	struct wl_connect_info *conn_info = wl_to_conn(cfg);
+ 	struct wl_security *sec = wl_read_prof(cfg, ndev, WL_PROF_SEC);
+ 	s32 err = 0;
++	u16 status;
+ 	u8 *curbssid = wl_read_prof(cfg, ndev, WL_PROF_BSSID);
+ 
+ 	dhdp = (dhd_pub_t *)(cfg->pub);
+@@ -10392,16 +10396,23 @@ wl_bss_connect_done(struct bcm_cfg80211 *cfg, struct net_device *ndev,
+ 			}
+ #endif /* CUSTOM_SET_CPUCORE */
+ 		}
++		status = completed ? WLAN_STATUS_SUCCESS :
++			(sec->auth_assoc_res_status) ?
++			sec->auth_assoc_res_status :
++			WLAN_STATUS_UNSPECIFIED_FAILURE;
++		/* the join comes after SAE: the password is not the reason */
++		if (!completed && wl_sae && wl_sae->sae_network &&
++			ndev == bcmcfg_to_prmry_ndev(cfg) &&
++			(status == WLAN_STATUS_UNSPECIFIED_FAILURE ||
++			status == WLAN_STATUS_CHALLENGE_FAIL))
++			status = WLAN_STATUS_AUTH_TIMEOUT;
+ 		cfg80211_connect_result(ndev,
+ 			curbssid,
+ 			conn_info->req_ie,
+ 			conn_info->req_ie_len,
+ 			conn_info->resp_ie,
+ 			conn_info->resp_ie_len,
+-			completed ? WLAN_STATUS_SUCCESS :
+-			(sec->auth_assoc_res_status) ?
+-			sec->auth_assoc_res_status :
+-			WLAN_STATUS_UNSPECIFIED_FAILURE,
++			status,
+ 			GFP_KERNEL);
+ 		if (completed)
+ 			WL_INFORM(("Report connect result - connection succeeded\n"));
+-- 
+2.43.0
+

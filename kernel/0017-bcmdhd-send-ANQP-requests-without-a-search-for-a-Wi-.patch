@@ -1,0 +1,35 @@
+From 2d9153d317ab286f5183cba451778e5a48fa49b0 Mon Sep 17 00:00:00 2001
+From: lmsql <370903475+lmsql@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:06:37 +0000
+Subject: [PATCH] bcmdhd: send ANQP requests without a search for a Wi-Fi
+ Direct peer
+
+A GAS request on channel 1, 6 or 11 starts a search for a Wi-Fi Direct
+peer if Wi-Fi Direct has been used before. For a request from wlan0 to an
+access point this only costs time, and the request is dropped when the
+search finds nothing.
+
+Search only for requests of the Wi-Fi Direct interface.
+---
+ drivers/net/wireless/bcmdhd/wl_cfg80211.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+index 4b69c95bafa..e0539c49a7a 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+@@ -6748,7 +6748,10 @@ wl_cfg80211_send_action_frame(struct wiphy *wiphy, struct net_device *dev,
+ 	}
+ 
+ 	/* validate channel and p2p ies */
+-	if (config_af_params.search_channel && IS_P2P_SOCIAL(af_params->channel) &&
++	/* cfgdev, not dev: dev is wlan0 also for the Wi-Fi Direct device */
++	if (config_af_params.search_channel &&
++		cfgdev != ndev_to_cfgdev(bcmcfg_to_prmry_ndev(cfg)) &&
++		IS_P2P_SOCIAL(af_params->channel) &&
+ 		wl_to_p2p_bss_saved_ie(cfg, P2PAPI_BSSCFG_DEVICE).p2p_probe_req_ie_len) {
+ 		config_af_params.search_channel = true;
+ 	} else {
+-- 
+2.43.0
+
