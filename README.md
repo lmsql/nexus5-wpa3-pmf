@@ -1,5 +1,7 @@
 # Nexus 5 (hammerhead): WPA3 (also for the hotspot), PMF and MAC randomization for LineageOS 24.0
 
+> **Test branch for v1.3.** `kernel/0013` to `0015` and `device/0002` are new here. They build, but these versions have not been tested on a phone by us yet. `zImage-dtb` and the zips on the Releases page are still v1.2, without them. For daily use, take the [lineage-24.0](https://github.com/lmsql/nexus5-wpa3-pmf/tree/lineage-24.0) branch.
+
 The Nexus 5 came out in 2013, before WPA3 existed. With these changes it can join WPA3 Wi-Fi networks on Android 17.
 
 - **Safer Wi-Fi:** it supports WPA3, and it protects the connection from fake "disconnect" messages (PMF).
@@ -65,8 +67,8 @@ For the hotspot, choose the security in the hotspot settings: WPA3-Personal, or 
 | Path | Content |
 |---|---|
 | `kernel/` | Patches for [android_kernel_lge_hammerhead](https://github.com/acroreiser/android_kernel_lge_hammerhead), branch `lineage-24.0`, on top of commit `4f152ff8`. Apply in order with `git am` |
-| `device/` | Patch for [android_device_lge_hammerhead](https://github.com/acroreiser/android_device_lge_hammerhead), branch `lineage-24.0`, on top of commit `7a20269`. That tree already has the Cypress firmware, `pmf=1` and the settings for WPA3 and the random MAC. This patch adds the same firmware as the hotspot firmware, and the setting for the WPA3 hotspot |
-| `zImage-dtb` | The kernel, built from the above with `lineageos_hammerhead_defconfig` |
+| `device/` | Patch for [android_device_lge_hammerhead](https://github.com/acroreiser/android_device_lge_hammerhead), branch `lineage-24.0`, on top of commit `7a20269`. When `0001` was made, that tree already had the Cypress firmware, `pmf=1` and the settings for WPA3 and the random MAC. `0001` adds the same firmware as the hotspot firmware, and the setting for the WPA3 hotspot; the ROM tree has both of these now. `0002` declares Passpoint and applies on top of commit `09a1294d` |
+| `zImage-dtb` | The kernel of v1.2, built from `kernel/0001` to `0012` with `lineageos_hammerhead_defconfig` |
 | `zip/` | Source of the two TWRP zips |
 | `screenshots/` | The pictures above |
 | `SHA256SUMS.txt` | Checksums of all files |
@@ -90,6 +92,12 @@ Back up the original files first. A ROM update can undo all of this.
 
 ## Changelog
 
+**v1.3** (in progress, not released)
+- New: joins open networks with encryption (OWE, "Enhanced Open"). By acroreiser, unchanged from his kernel (`kernel/0013`). He tested it on 5 GHz, channel 153.
+- New: Passpoint (Hotspot 2.0) is declared to Android (`device/0002`), and its questions to the access point (ANQP) are handled also while the connection uses PMF (`0014`). On our Linux 7.3 kernel, with the same Wi-Fi firmware, ANQP got its answers from a test hotspot, and the PMF form was sent and acknowledged. A full automatic connection to a Passpoint network has not been tried.
+- Fixed: with WPA3, an access point that did not answer looked like a wrong password. Now only a password that the access point refused is reported as wrong, and Android asks for it again (`0015`). The same fix was tested on our Linux 7.3 kernel.
+- The three kernel patches also apply to the 23.2 and 20.0 kernels, and the driver builds there.
+
 **v1.2** (kernel build #54)
 - New: WPA3 for the phone's own hotspot, as WPA3-Personal or WPA2/WPA3-Personal (`kernel/0011`). The hotspot now uses the Cypress firmware too.
 - Fixed: the hotspot was shown as on, but did not transmit, after Android had given it a random MAC address. This was a bug of the earlier versions (`0010`).
@@ -112,7 +120,7 @@ The zips are on the Releases page, with the full kernel source of build #54. `zi
 
 ## Credits
 
-- **acroreiser**, for LineageOS 23.2 and 24.0 on the Nexus 5, plus the WPA3-only fix. All our patches are on top of the `lineage-24.0` trees: https://xdaforums.com/t/rom-unofficial-16-qpr2-17-volte-lineageos-23-2-24-0-for-nexus-5-hammerhead.4776691/
+- **acroreiser**, for LineageOS 23.2 and 24.0 on the Nexus 5, plus the WPA3-only fix and OWE. All our patches are on top of the `lineage-24.0` trees: https://xdaforums.com/t/rom-unofficial-16-qpr2-17-volte-lineageos-23-2-24-0-for-nexus-5-hammerhead.4776691/
 - **z3DD3r**, for the earlier LineageOS work on the Nexus 5
 - **Nexmon** (SEEMOO Lab), for the map of functions in the older BCM4339 firmware. We used it to find the same functions in the newer firmware and write the WPA3 patches. No Nexmon code is included: https://github.com/seemoo-lab/nexmon
 - The **Linux kernel** developers, for the brcmfmac driver, which showed us how to set up PMF
