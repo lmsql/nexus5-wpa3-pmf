@@ -1,19 +1,21 @@
-# builds both zips: build.py BOOT_WITH_OUR_KERNEL BOOT_OF_THE_ROM FIRMWARE LICENCE COPYING OUTDIR
+# builds both zips: build.py BOOT_WITH_OUR_KERNEL BOOT_OF_ROM_19 BOOT_OF_ROM_21 FIRMWARE LICENCE COPYING OUTDIR
 import sys, struct, hashlib, zipfile, os
-new, rom, fw, lic, cop, out = sys.argv[1:]
+new, rom19, rom21, fw, lic, cop, out = sys.argv[1:]
 here = os.path.dirname(os.path.abspath(__file__))
 R = lambda f: open(f, 'rb').read()
 
 def kernel(f):
+    if len(f) == 64 and not os.path.exists(f):
+        return f        # the SHA-256 of a kernel instead of its boot image
     d = R(f)
     assert d[:8] == b'ANDROID!'
     n, = struct.unpack_from('<I', d, 8)
     return d[2048:2048 + n]
 
-h = lambda b: hashlib.sha256(b).hexdigest()
-kn, ko = kernel(new), kernel(rom)
+h = lambda b: b if isinstance(b, str) else hashlib.sha256(b).hexdigest()
+kn = kernel(new)
 s = R(here + '/update-binary.in').decode('ascii').replace('\r\n', '\n')
-s = s.replace('@K_N@', h(kn)).replace('@K_O@', h(ko))
+s = s.replace('@K_N@', h(kn)).replace('@K_O19@', h(kernel(rom19))).replace('@K_O21@', h(kernel(rom21)))
 
 def mk(name, mode, extra):
     p = os.path.join(out, name)
