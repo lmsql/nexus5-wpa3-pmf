@@ -1,6 +1,7 @@
 af8067302947c01fd9eee72befa54c7e3ef8a48fecde7fd71277f2290b2bf0f7 *COPYING
-9069d20f454cf523faaef321377857292a0f6ca8b6466f607875b91b1a47967e *README.md
+75dfc605583a46cc007451116231324a0c0f9acde48d7ecc645156653999050c *README.md
 13a335d64b6a5c10d7f1e16783c8cbbcf4aefd891a0e5128b0a4afaa1421a3c2 *device/0001-hammerhead-wifi-enable-WPA3-Personal-SAE-for-the-hot.patch
+0e4973d66d28ae80710c26ca4c5c745f0bedabf2477d7a3e39856fc8f86c9842 *device/0002-hammerhead-wifi-declare-Passpoint-Hotspot-2.0.patch
 6b56dafdfd324d8b9f4b06c79a59e3c2e9e68ca66de073db1f8271ebe635c95c *kernel/0001-bcmdhd-add-802.11w-PMF-support-for-BCM4339.patch
 10c266525d3d6500e6e4df05ef02568303478e54f5052dd6bf515e1983412af3 *kernel/0002-bcmdhd-add-WPA3-Personal-SAE-through-external-authen.patch
 eac9fd41e2721af005f14cfa8608e93bde7dabac80e5b4fc22cbe23991ceb1f2 *kernel/0003-bcmdhd-repeat-a-join-that-the-AP-put-off-or-did-not-.patch
@@ -18,9 +19,13 @@ aab4887ad1427fba4eb4a86212ab99ab940020d53b971b0465888c27b41f9fbe *kernel/0006-bc
 809e6786a80a3b4436e244df21f76a2d5e2f9055847dc221127fd21a9626c1a6 *kernel/0015-bcmdhd-report-a-wrong-WPA3-password-and-only-that-as.patch
 76a2889a5b6e2100e5d59d428fd76b64cab88f78020d4daf15bcc6d84e1e8ea3 *kernel/0016-bcmdhd-do-not-report-a-failed-join-after-SAE-as-a-wr.patch
 b05fad936cc170ef870b0edd6e75f3901ec72246d6dbcea8e62efd88d04f9fce *kernel/0017-bcmdhd-send-ANQP-requests-without-a-search-for-a-Wi-.patch
+8166e1199fa13539584432273ab7b610524fe41e92f1f8196c96a429eb16b097 *kernel/0018-bcmdhd-give-each-step-of-SAE-its-own-time.patch
+464c2080b17a93d223347a7b6b8fb57c82aa50220f4c224b7e674f31ea0d67a6 *kernel/0019-bcmdhd-do-not-miss-the-refusal-of-a-wrong-WPA3-passw.patch
+c8da31b616b924bf251f8061b7648107ae51f4795e19e0320f2a6e61f2ce656b *kernel/0020-bcmdhd-wait-longer-for-the-answer-to-an-OWE-associat.patch
+2370778ec7d035f6cad63ae25e752db60d969ffe6015b93105c5e81251dfed6a *kernel/0021-bcmdhd-try-WPA3-once-more-when-the-AP-does-not-answe.patch
 8d2cefd63f67a66f6e77934efd31f92d0baab611ed341cac609b6b2f67dfe012 *screenshots/rom.png
 d181f7b7e899724db33cee325389d1818821744b6edd8e8c6f03d81bf1ceef9d *screenshots/wpa3-2.4ghz.png
 acb1191393d273ba6a87ff849f2a1a109651f0a952204e580bf3314b3a076d04 *screenshots/wpa3-5ghz.png
-6cd9eec0e793cb0e6a1c71b2b495ccb0f1892e41ff1b0669ca7fbeaaba685936 *zImage-dtb
-8d007aff4b10df6d42cd9b3259e266b1be9e7dc63a13f1643c3ca6c614a480bf *zip/build.py
-ac1ba46b1a5ea0adb362a9bebd0d3e1f9f7a46e1adb496d2a149e45c4b0972ae *zip/update-binary.in
+6bed927b227263c2816a19eeb69342eb37ca309e119eaab03c40854ed8e39c42 *zImage-dtb
+656a9b489312e6e87b7337afcbf47d90f7874a66235687e286837637b23ac30f *zip/build.py
+659f48a4ee859c6cc21c0bb1a158b40b1f494604ae7b39e8d7685f41d7c3d3bb *zip/update-binary.in
