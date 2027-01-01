@@ -1,0 +1,70 @@
+From cadf1ae178eef2ea5c4e4bd8c7704c3be2f30475 Mon Sep 17 00:00:00 2001
+From: lmsql <370903475+lmsql@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:45:48 +0000
+Subject: [PATCH 18/20] bcmdhd: give each step of SAE its own time
+
+A frame is repeated up to 10 times, every 300 ms, but both steps together
+had 4 seconds. When the answer to our Commit came late, there was no time
+left for the answer to our Confirm, so a wrong password ended as "no
+answer" and Android did not ask for it again.
+
+Start the 4 seconds again when the access point answers our Commit.
+---
+ drivers/net/wireless/bcmdhd/wl_cfg80211.c | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+index e0539c49a7a..3e970dc4c1b 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+@@ -4326,7 +4326,7 @@ static bool wl_rejoin_schedule(struct net_device *dev)
+  * the PMK had been cached: open authentication plus the PMKID in the RSN IE.
+  */
+ #define WL_SAE_POLL_MS		10
+-#define WL_SAE_TIMEOUT_MS	4000
++#define WL_SAE_TIMEOUT_MS	4000	/* for each of the two steps */
+ #define WL_SAE_RETRY_MS		300
+ #define WL_SAE_MAX_TX		10
+ #define WL_SAE_DWELL_MS		120
+@@ -4343,6 +4343,7 @@ struct wl_sae {
+ 	bool active;
+ 	bool requested;		/* user space was asked to authenticate */
+ 	bool auth_ok;
++	bool commit;		/* the AP has answered our Commit */
+ 	bool confirm;		/* the AP has answered our Confirm */
+ 	bool sae_network;	/* the last connect was to an SAE network */
+ 	bool have_pmkid;
+@@ -4814,7 +4815,8 @@ static void wl_sae_work(struct work_struct *work)
+ 		goto out;
+ 	memcpy(bssid, sae->bssid, ETH_ALEN);
+ 	if (time_after(jiffies, sae->deadline)) {
+-		WL_ERR(("SAE: timeout\n"));
++		WL_ERR(("SAE: timeout, Commit %s, %d tries of the last frame\n",
++			sae->commit ? "answered" : "not answered", sae->tx_tries));
+ 		failed = true;
+ 		wl_sae_finish_locked(sae);
+ 		goto out;
+@@ -4844,6 +4846,10 @@ static void wl_sae_work(struct work_struct *work)
+ 					le16_to_cpu(mgmt->u.auth.status_code), len));
+ 				if (le16_to_cpu(mgmt->u.auth.auth_transaction) == 2)
+ 					sae->confirm = true;
++				else if (!sae->commit)	/* once: time for our Confirm */
++					sae->deadline = jiffies +
++						msecs_to_jiffies(WL_SAE_TIMEOUT_MS);
++				sae->commit = true;
+ 				frame = kmemdup(mgmt, len, GFP_KERNEL);
+ 				freq = sae->chan->center_freq;
+ 				sae->tx_tries = 0;
+@@ -5052,7 +5058,8 @@ static s32 wl_sae_start(struct bcm_cfg80211 *cfg, struct net_device *dev,
+ 		(err = wl_sae_write32(sae, WL_SAE_RXCNT_ADDR, 0)) ||
+ 		(err = wl_sae_set_rx(sae, 1)))
+ 		goto out;
+-	sae->requested = sae->auth_ok = sae->confirm = sae->have_pmkid = false;
++	sae->requested = sae->auth_ok = sae->have_pmkid = false;
++	sae->commit = sae->confirm = false;
+ 	sae->rx_seen = 0;
+ 	sae->tx_tries = 0;
+ 	sae->deadline = jiffies + msecs_to_jiffies(WL_SAE_TIMEOUT_MS);
+-- 
+2.43.0
+

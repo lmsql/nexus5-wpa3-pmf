@@ -1,0 +1,208 @@
+From 064c2b592d42d25dbcc4bda697c895b42da83bfb Mon Sep 17 00:00:00 2001
+From: lmsql <370903475+lmsql@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:20:34 +0000
+Subject: [PATCH 20/20] bcmdhd: wait longer for the answer to an OWE
+ association request
+
+The firmware waits 310 ms for the association response. With OWE, an AP
+computes its key only after it has the request. A slow AP needs longer than
+that, so the join failed although the request was right. An ESP32 as access
+point answered after about 1 s.
+
+Add a small second part to the firmware patch: when that time is over and no
+answer to the association request has come, start the same timer again, up to
+6 times. The driver allows this only for OWE, and ends it when the join is
+given up or another network is chosen. A refusal still ends the join at once.
+If the firmware is not the known one, nothing is changed.
+
+Also log it when the firmware refuses the elements of the request.
+---
+ drivers/net/wireless/bcmdhd/wl_cfg80211.c | 56 ++++++++++++++++++++++-
+ drivers/net/wireless/bcmdhd/wl_sae_fw.S   | 35 +++++++++++++-
+ drivers/net/wireless/bcmdhd/wl_sae_fw.h   | 18 ++++++++
+ 3 files changed, 107 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/bcmdhd/wl_cfg80211.c b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+index 6b172af4e1c..01866fb5533 100644
+--- a/drivers/net/wireless/bcmdhd/wl_cfg80211.c
++++ b/drivers/net/wireless/bcmdhd/wl_cfg80211.c
+@@ -3986,6 +3986,8 @@ wl_cfg80211_do_connect(struct wiphy *wiphy, struct net_device *dev,
+ 			}
+ 			wpaie_err = wldev_iovar_setbuf(dev, "wpaie", wpaie, wpaie_len,
+ 				cfg->ioctl_buf, WLC_IOCTL_MAXLEN, &cfg->ioctl_buf_sync);
++			if (wpaie_err)
++				WL_ERR(("wpaie error (%d), len %d\n", wpaie_err, wpaie_len));
+ 		} else {
+ 			wldev_iovar_setbuf(dev, "wpaie", NULL, 0,
+ 				cfg->ioctl_buf, WLC_IOCTL_MAXLEN, &cfg->ioctl_buf_sync);
+@@ -4333,6 +4335,7 @@ static bool wl_rejoin_schedule(struct net_device *dev)
+ #define WL_SAE_DWELL_CONFIRM_MS	250	/* a refusal may come only once */
+ #define WL_SAE_IE_MAX		512
+ #define WL_SAE_PLCP_LEN		6
++#define WL_OWE_MORE_WAIT	6	/* times 310 ms */
+ #define WL_SAE_RING_HDR		2
+ #define WL_SAE_MEM_MAX		320	/* a ring slot or the hotspot code */
+ 
+@@ -4349,6 +4352,7 @@ struct wl_sae {
+ 	bool sae_network;	/* the last connect was to an SAE network */
+ 	bool have_pmkid;
+ 	bool roam_changed;
++	bool long_wait;
+ 	s32 saved_roam_off;
+ 	u32 rx_seen;
+ 	u32 rx_total;
+@@ -4445,6 +4449,51 @@ static s32 wl_sae_patch_fw(struct wl_sae *sae)
+ 	return BCME_OK;
+ }
+ 
++/*
++ * How much longer than 310 ms to wait for the association response. An AP
++ * computes its OWE key only after the request, which can take longer than that.
++ * Without this, only fast APs work, so an error is not a reason to stop.
++ */
++static void wl_sae_set_wait(struct wl_sae *sae, u32 more)
++{
++	u32 site;
++
++	if (wl_sae_read(sae, WL_SAE_WAIT_SITE, sizeof(u32)))
++		return;
++	site = sae->mem[0];
++	if (site == WL_SAE_WAIT_ORIG) {
++		if (!more)
++			return;
++		if (wl_sae_write(sae, WL_SAE_WAIT_CODE_ADDR, wl_sae_wait_code,
++				sizeof(wl_sae_wait_code)) ||
++			wl_sae_read(sae, WL_SAE_WAIT_CODE_ADDR, sizeof(wl_sae_wait_code)) ||
++			memcmp(sae->mem, wl_sae_wait_code, sizeof(wl_sae_wait_code)) ||
++			wl_sae_write32(sae, WL_SAE_WAIT_CNT_ADDR, 0) ||
++			wl_sae_write32(sae, WL_SAE_WAIT_SITE, WL_SAE_WAIT_HOOK)) {
++			WL_ERR(("OWE: could not set a longer wait\n"));
++			return;
++		}
++	} else if (site != WL_SAE_WAIT_HOOK) {
++		WL_ERR(("OWE: unknown firmware (%08x), no longer wait\n", site));
++		return;
++	}
++	if (wl_sae_write32(sae, WL_SAE_WAIT_CNT_ADDR, more))
++		WL_ERR(("OWE: could not set a longer wait\n"));
++	sae->long_wait = more != 0;
++}
++
++/* The OWE join is over or given up: from here on only the normal 310 ms */
++static void wl_sae_end_wait(struct bcm_cfg80211 *cfg)
++{
++	if (!wl_sae || !wl_sae->long_wait)
++		return;
++	mutex_lock(&wl_sae->lock);
++	wl_sae->cfg = cfg;
++	wl_sae_set_wait(wl_sae, 0);
++	wl_sae->long_wait = false;
++	mutex_unlock(&wl_sae->lock);
++}
++
+ static s32 wl_sae_set_rx(struct wl_sae *sae, s32 on)
+ {
+ 	s32 bssidx;
+@@ -5218,6 +5267,7 @@ wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
+ 	if (dev == bcmcfg_to_prmry_ndev(cfg)) {
+ 		wl_sae->sae_network = is_sae;
+ 		wl_sae_set_roaming(wl_sae, dev, is_sae_or_owe);
++		wl_sae_end_wait(cfg);
+ 	}
+ 	if (is_owe) {
+ 		struct cfg80211_connect_params owe_sme = *sme;
+@@ -5245,6 +5295,8 @@ wl_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
+ 		mutex_lock(&wl_sae->lock);
+ 		wl_sae->cfg = cfg;
+ 		err = wl_sae_patch_fw(wl_sae);
++		if (!err)
++			wl_sae_set_wait(wl_sae, WL_OWE_MORE_WAIT);
+ 		mutex_unlock(&wl_sae->lock);
+ 		if (err)
+ 			return err;
+@@ -5317,8 +5369,10 @@ wl_cfg80211_disconnect(struct wiphy *wiphy, struct net_device *dev,
+ 	WL_ERR(("Reason %d\n", reason_code));
+ 	RETURN_EIO_IF_NOT_UP(cfg);
+ 	wl_sae_stop();
+-	if (dev == bcmcfg_to_prmry_ndev(cfg))
++	if (dev == bcmcfg_to_prmry_ndev(cfg)) {
+ 		wl_rejoin_cancel();
++		wl_sae_end_wait(cfg);
++	}
+ 	act = *(bool *) wl_read_prof(cfg, dev, WL_PROF_ACT);
+ 	curbssid = wl_read_prof(cfg, dev, WL_PROF_BSSID);
+ 
+diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.S b/drivers/net/wireless/bcmdhd/wl_sae_fw.S
+index 3716a1d14d3..cfe1165444e 100644
+--- a/drivers/net/wireless/bcmdhd/wl_sae_fw.S
++++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.S
+@@ -72,4 +72,37 @@ akmhook: @ 0x1800b0: map SAE (8) and OWE (18) to PSK (2) in Beacon RSN IE
+ 	movs	r2, #1
+ 4:	uxtb	r2, r2
+ 	cmp	r2, #1
+-	.hword 0xf00c, 0xbc44	@ b.w 0x18c94c
+\ No newline at end of file
++	.hword 0xf00c, 0xbc44	@ b.w 0x18c94c
++
++/*
++ * wl_sae_wait_code[], assembled on its own at 0x1800c8 (-Ttext=0x1800c8).
++ * Runs at 0x1a97c8, in the function that the firmware calls when the time for
++ * an authentication or association is over; r0 = the interface.
++ */
++	.section .wait, "ax"
++	.global waithook
++	.thumb_func
++waithook:
++	ldr	r5, [r0, #0]		@ the two replaced instructions
++	sub	sp, #56
++	ldr	r3, [r5, #0]
++	ldrb.w	r3, [r3, #36]		@ Wi-Fi is on, as the function checks itself
++	cbz	r3, 9f
++	ldr.w	r1, [r0, #784]
++	ldr	r3, [r1, #8]
++	cmp	r3, #10			@ association request sent, no answer yet
++	bne.n	9f
++	ldr	r2, 8f
++	ldr	r3, [r2, #0]
++	cbz	r3, 9f
++	subs	r3, #1
++	str	r3, [r2, #0]
++	ldr	r0, [r5, #8]		@ start the same timer again, as at 0x1a7574
++	ldr	r1, [r1, #0]
++	mov.w	r2, #310
++	movs	r3, #0
++	bl	0x26fa0
++	b.w	0x1a98ca		@ end of the function
++9:	b.w	0x1a97cc		@ go on as before
++	.balign 4
++8:	.word	0x0018013c
+diff --git a/drivers/net/wireless/bcmdhd/wl_sae_fw.h b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
+index 8d08d51a15f..711a8d2cca6 100644
+--- a/drivers/net/wireless/bcmdhd/wl_sae_fw.h
++++ b/drivers/net/wireless/bcmdhd/wl_sae_fw.h
+@@ -41,4 +41,22 @@ static const u32 wl_sae_code[] = {
+ 	0xbc44f00c,
+ };
+ 
++/*
++ * Optional second part, for OWE: wait longer for the association response.
++ * WL_SAE_WAIT_CNT_ADDR holds how many more times 310 ms to wait. Source: waithook.
++ */
++#define WL_SAE_WAIT_CODE_ADDR	0x1800c8
++#define WL_SAE_WAIT_CNT_ADDR	0x18013c
++/* replaced instructions: ldr r5, [r0]; sub sp, #56 */
++#define WL_SAE_WAIT_SITE	0x1a97c8
++#define WL_SAE_WAIT_ORIG	0xb08e6805
++#define WL_SAE_WAIT_HOOK	0xbc7ef7d6
++
++static const u32 wl_sae_wait_code[] = {
++	0xb08e6805, 0xf893682b, 0xb1933024, 0x1310f8d0,
++	0x2b0a688b, 0x4a08d10d, 0xb1536813, 0x60133b01,
++	0x680968a8, 0x729bf44f, 0xf6a62300, 0xf029ff55,
++	0xf029bbe8, 0xbf00bb67, 0x0018013c,
++};
++
+ #endif /* _wl_sae_fw_h_ */
+-- 
+2.43.0
+
