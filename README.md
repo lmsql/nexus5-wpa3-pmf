@@ -7,7 +7,7 @@ The Nexus 5 came out in 2013, before WPA3 existed. With these changes it can joi
 - **WPA3 hotspot:** the phone's own hotspot can use WPA3-Personal or WPA2/WPA3-Personal. WPA2 hotspots work as before.
 - **Wi-Fi and Bluetooth together:** Wi-Fi no longer loses packets on 2.4 GHz while Bluetooth searches for devices.
 - **Enhanced Open (OWE):** it can join open networks that encrypt the traffic without a password. Client support by acroreiser.
-- **Passpoint (Hotspot 2.0):** turned on, so Android can recognise such networks. Experimental: a full automatic connection is not tested.
+- **Passpoint (Hotspot 2.0):** turned on, so Android can recognise such networks and join them by itself. Experimental: tested only with our own test hotspot.
 - **More privacy:** it shows a different random MAC address to each network, instead of its real one.
 - **Newer Wi-Fi firmware:** it uses the newer Cypress firmware (2019) instead of the old Broadcom one (2016).
 
@@ -113,7 +113,7 @@ Back up the original files first. A ROM update can undo all of this.
 - Fixed: a WPA3 access point that did not answer looked like a wrong password. Now only a password that the access point refused is shown as wrong (`0015`, `0016`).
 - Changed: each step of the WPA3 exchange has its own time limit, and the phone listens longer for the answer to the password check (`0018`, `0019`).
 - New: when a WPA3 access point leaves the password check without an answer, the phone starts the exchange once more in the same join (`0021`). We saw the silence in 2 of 53 exchanges with a wrong password. The second exchange got the answer in one of them. In the other, the access point stayed silent again, and Android's own next try got it. All 52 wrong passwords were shown as wrong, and the right one joined 10 of 10 times. This was one router, with a test build that also wrote log lines. If the second exchange has no answer either, Android does not say that the password is wrong. See "Good to know".
-- New: Passpoint (Hotspot 2.0) is turned on. The zip tells Android about it, for a ROM build there is `device/0002`. The questions to the access point (ANQP) work also while the phone is connected with PMF (`kernel/0014`), and do not wait for a search for Wi-Fi Direct devices (`0017`). Tested: with a Passpoint profile, Android asked a test hotspot on 2.4 GHz and recognised it as its home network, also while connected with WPA3. Not tested: a full automatic connection, and the questions to the PMF network that the phone is connected to.
+- New: Passpoint (Hotspot 2.0) is turned on. The zip tells Android about it, for a ROM build there is `device/0002`. The questions to the access point (ANQP) work also while the phone is connected with PMF (`kernel/0014`), and do not wait for a search for Wi-Fi Direct devices (`0017`). Tested: with a Passpoint profile, Android asked a test hotspot on 2.4 GHz and recognised it as its home network, also while connected with WPA3. It then joined by itself, 3 of 3 times, with WPA2-Enterprise (EAP-TTLS). This was our own test hotspot on another Nexus 5, after we corrected one wrong byte in what that hotspot sent. Not tested: a real Passpoint network, other login types, and the questions to the PMF network that the phone is connected to.
 - The install zip accepts the ROM builds 20261219 and 20261221, and can be flashed over v1.2.
 
 **v1.2** (kernel build #54)
